@@ -1,0 +1,87 @@
+# 唱享 KTV（Android）
+
+一个基于 Kotlin + Jetpack Compose 的安卓 KTV 应用原型，支持自定义曲库、原唱压制、音量调节、麦克风混音录音、录音保存分享、演唱评分，以及“第一遍生成字幕、后续直接显示”的字幕流程。
+
+## 技术栈
+
+- Kotlin 1.9.24
+- Jetpack Compose + Material 3
+- AndroidX Media3 / ExoPlayer
+- Room 持久化
+- DataStore 保存音量等设置
+- MediaCodec / MediaExtractor 解码
+- AudioRecord / AudioTrack 实时采集与混音
+- Android SpeechRecognizer 生成时间戳字幕
+
+## 工程结构
+
+```text
+KtvStudio/
+├── app/src/main/java/com/singlab/ktv/
+│   ├── audio/          # 解码、人声压制、混音、音高检测、评分
+│   ├── data/           # Room 实体、DAO、Repository、MediaStore/SAF 扫描
+│   ├── lyric/          # LRC 解析、语音识别字幕生成
+│   ├── ui/             # Compose 页面与主题
+│   ├── util/           # 权限、分享
+│   ├── viewmodel/      # 状态与业务编排
+│   ├── MainActivity.kt
+│   └── KtvApplication.kt
+└── app/src/main/res/   # Manifest 资源、FileProvider 配置、主题
+```
+
+## 功能对应
+
+| 需求 | 实现位置 | 说明 |
+| --- | --- | --- |
+| 自定义曲库关联系统文件夹 | `data/MediaScanner.kt`、`SongRepository.kt` | 通过 SAF 的 `OpenDocumentTree` 授权并持久化读取权限，递归扫描音频/视频；同时扫描 MediaStore |
+| 音频/视频带声音时压制原唱 | `audio/VocalProcessor.kt`、`KaraokeAudioEngine.kt` | 立体声做中置声道抵消；单声道只能整体降音量。伴奏缓存到 `filesDir/backings` |
+| 调节原唱声音大小 | `ui/SingerScreen.kt`、`SettingsRepository.kt` | 原唱/伴奏音量滑块实时作用于混音输出 |
+| 混音：歌唱者声音 + 曲目 | `audio/AudioMixer.kt` | 麦克风与伴奏按帧混合，写入扬声器并同时保存 WAV |
+| 录音保存与分享 | `SongRepository.kt`、`util/ShareUtil.kt` | 保存到应用外部私有目录 `Recordings`，通过 FileProvider 调起系统分享 |
+| 歌唱水平评分 | `audio/PitchDetector.kt`、`ScoreEngine.kt` | 从原唱中置成分提取参考音高曲线，与麦克风音高曲线按时间对齐比较，给出分数、音准偏差、覆盖率 |
+| 无字幕媒体第一遍生成字幕 | `lyric/LyricGenerator.kt` | 使用系统 SpeechRecognizer 识别人声，按最终回调时间生成 LRC 时间戳 |
+| 下次直接显示字幕 | `data/SongRepository.kt`、`MainViewModel.kt` | 字幕写入 Room，再次打开歌曲自动加载并按播放进度高亮 |
+
+## 构建运行
+
+1. 安装 Android Studio Koala 或更新版本，并安装 Android SDK 35。
+2. 用 Android Studio 打开 `KtvStudio` 目录。
+3. 如未自动生成 `local.properties`，在其中配置：
+
+   ```properties
+   sdk.dir=/你的/Android/Sdk路径
+   ```
+
+4. 同步 Gradle 后运行到真机或模拟器。
+5. 首次进入会申请存储/媒体和麦克风权限。
+6. 点击“添加系统文件夹”选择歌曲目录，或点击“扫描媒体库”。
+
+也可以使用命令行：
+
+```bash
+./gradlew assembleDebug
+```
+
+## 使用流程
+
+1. 在曲库页选择歌曲，应用会自动生成伴奏并开始播放。
+2. 调整“原唱压制 / 原唱伴奏音量 / 麦克风音量”。
+3. 点击“开始录音”，演唱完成后点击“停止评分”。
+4. 查看得分、音准偏差和覆盖率，点击“分享录音”发送 WAV。
+5. 若歌曲没有字幕，点击“第一遍生成字幕”，保持环境安静并尽量不要跟唱；识别结束后保存 LRC，下次打开自动显示。
+
+## 已知边界
+
+- **原唱压制不是 AI 音源分离**：中置抵消对“人声居中、伴奏立体声”的歌曲效果较好，对单声道、人声不居中或鼓/贝斯也居中的素材会削弱部分伴奏。
+- **字幕依赖系统语音识别**：需要设备有可用识别服务，部分场景需要网络。生成的时间戳来自识别回调时刻，属于近似时间戳，不是强制对齐的逐字歌词。
+- **评分是音高曲线评分**：当前实现主要评价音准和覆盖率，不包含气息、颤音、咬字、节奏量化等更完整维度。
+- **视频同步**：视频轨道由 ExoPlayer 播放，伴奏由 AudioTrack 播放，两者同时从 0 开始；长时间播放可能存在轻微时钟漂移。
+- **压制强度变化**：不同压制强度会生成新的缓存伴奏文件，首次进入会重新解码。
+
+## 可扩展方向
+
+- 接入 ONNX Runtime / Whisper 实现离线字幕和更准确时间戳。
+- 接入 Demucs / Spleeter 移动端推理实现真正的音源分离。
+- 用 MIDI 或人工校对歌词做逐音评分与节奏评分。
+- 增加混响、回声、均衡器、升降调等 DSP 效果。
+- 将录音编码为 M4A/MP3，减小体积并提升分享兼容性。
