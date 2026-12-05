@@ -2,6 +2,12 @@
 
 一个基于 Kotlin + Jetpack Compose 的安卓 KTV 应用原型，支持自定义曲库、原唱压制、音量调节、麦克风混音录音、录音保存分享、演唱评分，以及“第一遍生成字幕、后续直接显示”的字幕流程。
 
+## 下载
+
+- GitHub 仓库：<https://github.com/haoliying/ktv-android>
+- Release 页面：<https://github.com/haoliying/ktv-android/releases/tag/v1.0.0>
+- APK 直接下载：<https://raw.githubusercontent.com/haoliying/ktv-android/main/app-debug.apk>
+
 ## 技术栈
 
 - Kotlin 1.9.24
