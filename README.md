@@ -6,8 +6,11 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.3）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.3/ChangXiangKTV-v1.0.3.apk>（文件名：ChangXiangKTV-v1.0.3.apk）
+- 最新版 APK（v1.0.4）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.4/ChangXiangKTV-v1.0.4.apk>（文件名：ChangXiangKTV-v1.0.4.apk）
 
+> **v1.0.4 更新说明**：
+> - 修复 MP2（`audio/mpeg-L2`）等格式伴奏生成失败、只能退回原声的问题。新增 FFmpeg 解码兜底：当设备 MediaCodec 不支持该音轨时，自动改用 FFmpeg 解码再做人声抵消，兼容 MP2/WMA/部分 FLAC 等更多格式。
+>
 > **v1.0.3 更新说明**：
 > - 字幕生成不再因“系统无语音识别服务”卡住——新增**导入字幕文件**按钮，可直接加载 LRC/SRT/VTT；部分设备无系统语音识别服务时请用此方式。
 > - 录音更顺畅：麦克风权限会主动请求并在授权后自动继续；原唱音高分析改为后台执行，不再阻塞录音启动。
@@ -25,7 +28,7 @@
 - AndroidX Media3 / ExoPlayer
 - Room 持久化
 - DataStore 保存音量等设置
-- MediaCodec / MediaExtractor 解码
+- MediaCodec / MediaExtractor 解码 + FFmpeg 兜底（兼容 MP2/WMA 等）
 - AudioRecord / AudioTrack 实时采集与混音
 - Android SpeechRecognizer 生成时间戳字幕
 

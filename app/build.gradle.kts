@@ -13,12 +13,16 @@ android {
         applicationId = "com.singlab.ktv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+        // 只打包主流真机架构，避免 ffmpeg-kit 的 4 个 ABI 让 APK 体积翻倍
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -82,6 +86,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.0")
     implementation("androidx.media3:media3-ui:1.5.0")
     implementation("androidx.media3:media3-common:1.5.0")
+
+    // FFmpeg 解码兜底：MediaCodec 不支持 MP2(audio/mpeg-L2)、WMA、FLAC 等格式时，
+    // 用 FFmpeg 解码为 PCM。只引入 audio 组件，体积可控。
+    implementation("com.arthenica:ffmpeg-kit-audio:6.0-2.LTS")
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")

@@ -3,10 +3,15 @@ package com.singlab.ktv.audio
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -23,11 +28,19 @@ data class DecodedFormat(
     val channels: Int
 )
 
+/** 解码器初始化失败（含 NAME_NOT_FOUND），此时尚未产生任何回调，可安全回退 FFmpeg。 */
+private class CodecInitException(cause: Throwable) : Exception(cause)
+
 object AudioDecoder {
 
     /**
      * 流式解码：每解出一块 PCM16 就回调，绝不在内存里保存整首歌。
      * onFormat 在任何 onChunk 之前调用一次，便于调用方按采样率/声道创建 WAV 写入器。
+     *
+     * 解码策略：
+     *  1) 先用 MediaCodecList 探测设备是否支持该 MIME，支持则走原生硬解/软解（快）；
+     *  2) 不支持（例如 MP2 的 audio/mpeg-L2、WMA、部分 FLAC）或解码器初始化失败时，
+     *     回退 FFmpeg 解码为 16-bit PCM 文件，再流式读回，兼容绝大多数格式且不会 OOM。
      */
     fun decodeStream(
         context: Context,
@@ -45,20 +58,62 @@ object AudioDecoder {
         }
 
         val format = extractor.getTrackFormat(trackIndex)
-        val mime = format.getString(MediaFormat.KEY_MIME)
-            ?: throw IllegalStateException("音轨缺少 MIME 信息")
-        val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
-        val decodedFormat = DecodedFormat(sampleRate, channels)
+        val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+        val decodedFormat = DecodedFormat(
+            format.getInteger(MediaFormat.KEY_SAMPLE_RATE),
+            format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+        )
 
+        if (isCodecSupported(mime)) {
+            try {
+                decodeWithMediaCodec(extractor, trackIndex, format, decodedFormat, onFormat, onChunk)
+                return decodedFormat
+            } catch (e: CodecInitException) {
+                // 解码器初始化失败（含 NAME_NOT_FOUND），尚未回调，安全回退 FFmpeg
+            }
+            // 解码中途的其他异常直接向上抛，避免回退造成数据重复
+        } else {
+            extractor.release()
+        }
+
+        return decodeFallback(context, uri, onFormat, onChunk)
+    }
+
+    /** 探测系统是否存在能解码该 MIME 的组件。 */
+    private fun isCodecSupported(mime: String): Boolean {
+        if (mime.isEmpty()) return false
+        return try {
+            val probe = MediaFormat.createAudioFormat(mime, 44100, 2)
+            MediaCodecList(MediaCodecList.ALL_CODECS).findDecoderForFormat(probe) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 原生 MediaCodec 解码路径（流式）。 */
+    private fun decodeWithMediaCodec(
+        extractor: MediaExtractor,
+        trackIndex: Int,
+        format: MediaFormat,
+        decodedFormat: DecodedFormat,
+        onFormat: (DecodedFormat) -> Unit,
+        onChunk: (ByteArray) -> Unit
+    ) {
         extractor.selectTrack(trackIndex)
         runCatching {
             format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         }
 
-        val codec = MediaCodec.createDecoderByType(mime)
-        codec.configure(format, null, null, 0)
-        codec.start()
+        val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+        val codec = try {
+            MediaCodec.createDecoderByType(mime).also { c ->
+                c.configure(format, null, null, 0)
+                c.start()
+            }
+        } catch (e: Exception) {
+            extractor.release()
+            throw CodecInitException(e)
+        }
 
         val info = MediaCodec.BufferInfo()
         val timeoutUs = 30_000L
@@ -128,7 +183,66 @@ object AudioDecoder {
         }
 
         if (!formatSent) onFormat(decodedFormat)
-        return decodedFormat
+    }
+
+    /**
+     * FFmpeg 兜底：MediaCodec 不支持的音轨（MP2/WMA/部分 FLAC 等）。
+     * 先把 content:// 输入复制到缓存文件，用 FFmpeg 解码为 44.1kHz 立体声 s16le，
+     * 再分块读回回调，内存中始终只有单个块。
+     */
+    private fun decodeFallback(
+        context: Context,
+        uri: Uri,
+        onFormat: (DecodedFormat) -> Unit,
+        onChunk: (ByteArray) -> Unit
+    ): DecodedFormat {
+        val outFormat = DecodedFormat(44100, 2)
+        val stamp = System.currentTimeMillis()
+        val input = File(context.cacheDir, "ktv_ffmpeg_in_$stamp")
+        val pcm = File(context.cacheDir, "ktv_ffmpeg_out_$stamp.pcm")
+        try {
+            val source = context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("无法打开音频文件")
+            source.use { ins ->
+                FileOutputStream(input).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            val cmd = listOf(
+                "-y", "-nostdin", "-loglevel", "error",
+                "-i", "\"${input.absolutePath}\"",
+                "-vn", "-map", "0:a:0",
+                "-ac", "2", "-ar", "44100",
+                "-c:a", "pcm_s16le", "-f", "s16le",
+                "\"${pcm.absolutePath}\""
+            ).joinToString(" ")
+            val session = FFmpegKit.execute(cmd)
+            if (!ReturnCode.isSuccess(session.returnCode)) {
+                val detail = session.failStackTrace
+                    ?: session.output?.takeLast(300)
+                    ?: "未知错误"
+                throw IllegalStateException("FFmpeg 解码失败：$detail")
+            }
+
+            onFormat(outFormat)
+            val buf = ByteArray(64 * 1024)
+            pcm.inputStream().use { fis ->
+                while (true) {
+                    val n = fis.read(buf)
+                    if (n <= 0) break
+                    onChunk(buf.copyOf(n))
+                }
+            }
+        } finally {
+            runCatching { input.delete() }
+            runCatching { pcm.delete() }
+        }
+        return outFormat
     }
 
     /** 仅供短音频/参考分析使用；长音频请走 decodeStream。 */
