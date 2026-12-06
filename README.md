@@ -6,7 +6,7 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases/tag/v1.0.0>
-- APK 直接下载：<https://raw.githubusercontent.com/haoliying/ktv-android/main/app-debug.apk>
+- APK 直接下载（Release 资产）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.0/app-debug.apk>
 
 ## 技术栈
 
