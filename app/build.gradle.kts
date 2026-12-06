@@ -59,7 +59,7 @@ android {
     applicationVariants.all {
         outputs.all {
             val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            output.outputFileName = "唱享KTV-v${defaultConfig.versionName}.apk"
+            output.outputFileName = "ChangXiangKTV-v${defaultConfig.versionName}.apk"
         }
     }
 }
