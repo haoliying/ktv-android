@@ -6,7 +6,7 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.2）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.2/%E5%94%B1%E4%BA%ABKTV-v1.0.2.apk>（文件名：唱享KTV-v1.0.2.apk）
+- 最新版 APK（v1.0.2）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.2/ChangXiangKTV-v1.0.2.apk>（文件名：ChangXiangKTV-v1.0.2.apk）
 
 > **v1.0.2 更新说明**：音乐列表现在直接显示文件名（含扩展名），点击任意歌曲可弹出详情，查看文件的完整存储位置、来源曲库、文件类型与 URI；同时支持按文件名/路径搜索。APK 文件名改为正式的「唱享KTV-v1.0.2.apk」，不再是默认的 app-debug。
 >
