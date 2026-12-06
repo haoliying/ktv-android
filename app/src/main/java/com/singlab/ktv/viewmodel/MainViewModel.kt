@@ -23,6 +23,7 @@ import com.singlab.ktv.lyric.LyricGenerator
 import com.singlab.ktv.lyric.LyricParser
 import com.singlab.ktv.lyric.LyricLine
 import com.singlab.ktv.lyric.RecognizedLine
+import com.singlab.ktv.lyric.SubtitleImporter
 import com.singlab.ktv.util.Permissions
 import com.singlab.ktv.util.ShareUtil
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _lastRecording = MutableStateFlow<File?>(null)
     val lastRecording = _lastRecording.asStateFlow()
+
+    // 评分完成后进入“待确认保存”状态，由用户决定保存或丢弃
+    private val _pendingReview = MutableStateFlow(false)
+    val pendingReview = _pendingReview.asStateFlow()
+
+    // 等待权限授予后自动继续的动作：录音 / 生成字幕
+    private var pendingAction: PendingAction? = null
+    private enum class PendingAction { RECORD, LYRICS }
 
     private var backingTrack: BackingTrack? = null
     private var mixer: AudioMixer? = null
@@ -188,7 +197,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // 无伴奏时退回原曲。原曲不再双重静音播放，避免两个时钟打架导致错乱。
             val playUri = backingTrack?.file?.let { Uri.fromFile(it) } ?: Uri.parse(song.uri)
             player.setMediaItem(MediaItem.fromUri(playUri))
-            player.volume = 1f
+            // 伴奏音量跟随设置，立即生效（此前固定 1f 导致音量滑块无效）
+            player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
             player.prepare()
             player.seekTo(0)
             player.play()
@@ -209,23 +219,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startRecording() {
         val song = _selectedSong.value ?: return
         if (mixer?.isRunning == true) return
+        // 权限不足：请求权限并挂起本次动作，授予后自动继续（此前只提示不请求，表现为“点了没反应”）
+        if (!Permissions.hasMic(getApplication())) {
+            pendingAction = PendingAction.RECORD
+            _status.value = "正在请求麦克风权限，请允许..."
+            permissionRequestNeeded = true
+            return
+        }
+        _pendingReview.value = false
         viewModelScope.launch {
             val track = backingTrack
             if (track == null) {
                 _status.value = "伴奏尚未准备好，请稍候重试"
                 return@launch
             }
-            if (!Permissions.hasAll(getApplication())) {
-                _status.value = "缺少录音权限，无法开始录音"
-                return@launch
-            }
 
             try {
-                _status.value = "正在分析原唱音高..."
-                if (referenceFrames.isEmpty()) {
-                    referenceFrames = audioEngine.buildReferenceProfile(song)
-                }
-
                 singerFrames.clear()
                 val file = repository.newRecordingFile(song.id)
                 currentRecordingFile = file
@@ -237,17 +246,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 // 伴奏从头播放，与混音同一时刻启动
-                player.volume = 1f
+                player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
                 player.seekTo(0)
                 mixer?.start(file)
                 player.play()
                 _isRecording.value = true
-                _status.value = "录音中，唱完后点击停止并评分"
+                _status.value = "录音已开始，唱完后点击停止并评分"
             } catch (e: Exception) {
                 _status.value = "录音启动失败：${e.message ?: "未知错误"}"
                 _isRecording.value = false
                 mixer = null
             }
+        }
+        // 参考音高分析放到后台，不再阻塞录音启动（此前同步分析整首歌导致按钮像“没反应”）
+        if (referenceFrames.isEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { referenceFrames = audioEngine.buildReferenceProfile(song) }
+            }
+        }
+    }
+
+    /** 权限请求事件：由 Activity 观察并发起系统授权弹窗。 */
+    private val _permissionRequest = MutableStateFlow(false)
+    val permissionRequest = _permissionRequest.asStateFlow()
+    private var permissionRequestNeeded: Boolean
+        get() = _permissionRequest.value
+        set(value) { _permissionRequest.value = value }
+
+    /** 权限请求结果回调，若之前有待继续的动作则自动重试。 */
+    fun onPermissionResult(granted: Boolean) {
+        _permissionRequest.value = false
+        if (!granted) {
+            pendingAction = null
+            _status.value = "未获得麦克风权限，无法录音或识别字幕"
+            return
+        }
+        when (pendingAction) {
+            PendingAction.RECORD -> {
+                pendingAction = null
+                startRecording()
+            }
+            PendingAction.LYRICS -> {
+                pendingAction = null
+                generateLyrics()
+            }
+            null -> Unit
         }
     }
 
@@ -255,20 +298,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val elapsed = mixer?.stop() ?: 0L
         mixer = null
         _isRecording.value = false
-        val song = _selectedSong.value ?: return
+        if (_selectedSong.value == null) return
         val result = ScoreEngine.score(singerFrames, referenceFrames)
         _score.value = result
-        _status.value = "本轮得分：${result.score} 分"
+        // 记录本轮结果，交给用户确认保存或丢弃，不再静默保存
+        pendingElapsedMs = elapsed
+        pendingScore = result
+        _pendingReview.value = true
+        _status.value = "本轮得分：${result.score} 分，请选择保存或丢弃"
+    }
 
+    private var pendingElapsedMs: Long = 0L
+    private var pendingScore: ScoreResult? = null
+
+    /** 确认保存：保存分数与录音文件，之后可分享。 */
+    fun confirmSaveRecording() {
+        val song = _selectedSong.value ?: return
+        val result = pendingScore ?: run {
+            _pendingReview.value = false
+            return
+        }
+        _pendingReview.value = false
         viewModelScope.launch {
             repository.saveScore(song.id, result.score, result.toJson())
-            currentRecordingFile?.let { file ->
-                if (file.exists()) {
-                    repository.saveRecording(song.id, file, elapsed, result.score)
-                    _lastRecording.value = file
-                }
+            val file = currentRecordingFile
+            if (file != null && file.exists()) {
+                repository.saveRecording(song.id, file, pendingElapsedMs, result.score)
+                _lastRecording.value = file
+                _status.value = "录音已保存，可点击“分享录音”"
+            } else {
+                _status.value = "录音文件不存在，仅保存了分数"
             }
         }
+    }
+
+    /** 丢弃本次录音：删除临时文件，不保存分数与记录。 */
+    fun discardRecording() {
+        _pendingReview.value = false
+        currentRecordingFile?.let { file ->
+            runCatching { if (file.exists()) file.delete() }
+        }
+        currentRecordingFile = null
+        _score.value = null
+        _status.value = "已丢弃本次录音"
     }
 
     fun shareLastRecording() {
@@ -281,15 +353,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ShareUtil.shareRecording(context, file)
     }
 
+    /** 从用户选择的 LRC/SRT/VTT 文件导入字幕并保存，不依赖语音识别服务。 */
+    fun importSubtitle(uri: Uri) {
+        val song = _selectedSong.value
+        if (song == null) {
+            _status.value = "请先选择歌曲再导入字幕"
+            return
+        }
+        viewModelScope.launch {
+            _status.value = "正在读取字幕文件..."
+            val raw = withContext(Dispatchers.IO) {
+                SubtitleImporter.readText(getApplication(), uri)
+            }
+            if (raw.isNullOrBlank()) {
+                _status.value = "字幕文件读取失败或为空"
+                return@launch
+            }
+            val lrc = SubtitleImporter.toLrc(raw)
+            if (lrc.isBlank() || LyricParser.parse(lrc).isEmpty()) {
+                _status.value = "字幕文件没有可识别的时间轴（支持 LRC/SRT/VTT）"
+                return@launch
+            }
+            repository.saveLyric(song.id, lrc, source = "imported")
+            setLyrics(lrc)
+            _status.value = "字幕已导入并保存，下次播放直接显示"
+        }
+    }
+
     fun generateLyrics() {
         val song = _selectedSong.value ?: return
         val context = getApplication<Application>()
-        if (!Permissions.hasAll(context)) {
-            _status.value = "需要麦克风权限才能生成字幕"
+        if (!Permissions.hasMic(context)) {
+            pendingAction = PendingAction.LYRICS
+            _status.value = "正在请求麦克风权限，请允许..."
+            permissionRequestNeeded = true
             return
         }
         if (!LyricGenerator.isAvailable(context)) {
-            _status.value = "系统没有可用的语音识别服务"
+            // 系统无语音识别服务时不再卡死，提示可靠的替代方案
+            _status.value = "系统无语音识别服务，请点“导入字幕文件”加载 LRC/SRT/VTT"
             return
         }
 
@@ -371,12 +473,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setVocalSuppression(value: Float) {
-        viewModelScope.launch { settingsRepository.setVocalSuppression(value) }
+        viewModelScope.launch {
+            settingsRepository.setVocalSuppression(value)
+            // 压制强度改变后立即重建伴奏，无需重进歌曲（此前只存设置，无听觉变化）
+            val song = _selectedSong.value ?: return@launch
+            if (_isRecording.value) {
+                _status.value = "压制强度已更新，下次进入歌曲生效"
+                return@launch
+            }
+            rebuildBacking(song, value)
+        }
+    }
+
+    private suspend fun rebuildBacking(song: SongEntity, suppression: Float) {
+        _isPreparing.value = true
+        _status.value = "正在按新压制强度重新生成伴奏..."
+        val wasPlaying = player.isPlaying
+        try {
+            val track = withContext(Dispatchers.IO) { audioEngine.prepareBacking(song, suppression) }
+            backingTrack = track
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(track.file)))
+            player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
+            player.prepare()
+            player.seekTo(0)
+            if (wasPlaying) player.play()
+            _status.value = "伴奏已按 ${(suppression * 100).toInt()}% 压制强度更新"
+        } catch (e: Exception) {
+            _status.value = "伴奏更新失败：${e.message ?: "未知错误"}"
+        } finally {
+            _isPreparing.value = false
+        }
     }
 
     fun setOriginalVolume(value: Float) {
-        // 立即作用于正在运行的混音，无需重进歌曲
+        // 立即作用于正在运行的混音与播放器，无需重进歌曲
         mixer?.backingVolume = value
+        player.volume = value.coerceIn(0f, 1f)
         viewModelScope.launch { settingsRepository.setOriginalVolume(value) }
     }
 

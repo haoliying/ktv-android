@@ -6,9 +6,15 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.2）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.2/ChangXiangKTV-v1.0.2.apk>（文件名：ChangXiangKTV-v1.0.2.apk）
+- 最新版 APK（v1.0.3）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.3/ChangXiangKTV-v1.0.3.apk>（文件名：ChangXiangKTV-v1.0.3.apk）
 
-> **v1.0.2 更新说明**：音乐列表现在直接显示文件名（含扩展名），点击任意歌曲可弹出详情，查看文件的完整存储位置、来源曲库、文件类型与 URI；同时支持按文件名/路径搜索。APK 文件名改为正式的「唱享KTV-v1.0.2.apk」，不再是默认的 app-debug。
+> **v1.0.3 更新说明**：
+> - 字幕生成不再因“系统无语音识别服务”卡住——新增**导入字幕文件**按钮，可直接加载 LRC/SRT/VTT；部分设备无系统语音识别服务时请用此方式。
+> - 录音更顺畅：麦克风权限会主动请求并在授权后自动继续；原唱音高分析改为后台执行，不再阻塞录音启动。
+> - 评分完成后弹出**保存 / 丢弃**确认：保存则留存录音文件并可分享，丢弃则不保留。
+> - 调节项实时生效：音量立即作用于播放器与混音；压制强度调整后立即重建伴奏（并增强了中置抵消与响度补偿）。
+>
+> **v1.0.2 更新说明**：音乐列表现在直接显示文件名（含扩展名），点击任意歌曲可弹出详情，查看文件的完整存储位置、来源曲库、文件类型与 URI；同时支持按文件名/路径搜索。
 >
 > **v1.0.1 修复说明**：修复了伴奏播放错乱、按钮点击崩溃（OOM）和字幕无法生成三个问题。伴奏改为流式生成并统一为 44.1kHz 立体声，播放/混音/评分共用同一时钟；原唱/麦克风音量可在演唱中实时调节；字幕优先读取媒体内嵌字幕轨，语音识别改为连续自动重启。请卸载旧版后安装新版。
 

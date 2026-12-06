@@ -19,9 +19,11 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,7 +55,7 @@ import com.singlab.ktv.viewmodel.MainViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit) {
+fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit, onImportSubtitle: () -> Unit) {
     val song by viewModel.selectedSong.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val status by viewModel.status.collectAsState()
@@ -64,6 +66,8 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit) {
     val position by viewModel.playerPosition.collectAsState()
     val lyricLines by viewModel.lyricLines.collectAsState()
     val partialLyric by viewModel.partialLyric.collectAsState()
+    val pendingReview by viewModel.pendingReview.collectAsState()
+    val lastRecording by viewModel.lastRecording.collectAsState()
 
     Scaffold(
         topBar = {
@@ -146,7 +150,7 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                         onChange = { viewModel.setMicVolume(it) }
                     )
                     Text(
-                        "修改压制强度后，下次进入歌曲会重新生成伴奏。",
+                        "压制强度调整后会立即重新生成伴奏；音量调整实时生效。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -207,12 +211,24 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     Text(if (isGeneratingLyrics) "停止识别并保存" else "第一遍生成字幕")
                 }
                 OutlinedButton(
-                    onClick = { viewModel.shareLastRecording() },
+                    onClick = onImportSubtitle,
                     modifier = Modifier.weight(1f)
+                ) {
+                    Text("导入字幕文件")
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { viewModel.shareLastRecording() },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = lastRecording != null
                 ) {
                     Icon(Icons.Filled.Share, contentDescription = null)
                     Spacer(Modifier.padding(4.dp))
-                    Text("分享录音")
+                    Text(if (lastRecording != null) "分享上次录音" else "暂无保存的录音")
                 }
             }
 
@@ -224,6 +240,28 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit) {
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (pendingReview) {
+        AlertDialog(
+            onDismissRequest = { viewModel.discardRecording() },
+            title = { Text("演唱评分完成") },
+            text = {
+                Text(
+                    buildString {
+                        append("本轮得分：${score?.score ?: 0} 分\n\n")
+                        append(score?.comment.orEmpty())
+                        append("\n\n是否保存这次录音？保存后可分享，丢弃则不保留文件。")
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmSaveRecording() }) { Text("保存录音") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.discardRecording() }) { Text("丢弃") }
+            }
+        )
     }
 }
 

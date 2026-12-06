@@ -118,6 +118,7 @@ object VocalProcessor {
         private val channels: Int,
         strength: Float
     ) {
+        // 0f = 原声；1f = 完全中置抵消；>1f = 过抵消（人声残留更少）
         private val amount = strength.coerceIn(0f, 1.5f)
 
         fun process(chunk: ByteArray): ByteArray {
@@ -131,12 +132,18 @@ object VocalProcessor {
                 val r = if (channels >= 2) readShort(chunk, base + 2).toFloat() else l
                 val o = f * 4
                 if (channels >= 2 && amount > 0.001f) {
+                    // 中置抵消：out = 原声道 - amount * 中置。
+                    // amount=1 理论完全消中置，>1 做适度过抵消，让残留人声更弱、变化更明显。
                     val center = (l + r) * 0.5f
-                    writeShort(out, o, l - amount * center)
-                    writeShort(out, o + 2, r - amount * center)
+                    val compL = l - amount * center
+                    val compR = r - amount * center
+                    // 抵消后整体补偿音量，避免“只是变小声”的错觉
+                    val makeup = 1f + 0.35f * amount
+                    writeShort(out, o, compL * makeup)
+                    writeShort(out, o + 2, compR * makeup)
                 } else {
                     val gain = if (amount <= 0.001f) 1f
-                    else (1f - 0.35f * amount).coerceIn(0.05f, 1f)
+                    else (1f - 0.55f * amount).coerceIn(0.05f, 1f)
                     writeShort(out, o, l * gain)
                     writeShort(out, o + 2, r * gain)
                 }

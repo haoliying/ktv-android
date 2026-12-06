@@ -10,7 +10,11 @@ import androidx.compose.runtime.setValue
 import com.singlab.ktv.viewmodel.MainViewModel
 
 @Composable
-fun KtvApp(viewModel: MainViewModel, onPickFolder: () -> Unit) {
+fun KtvApp(
+    viewModel: MainViewModel,
+    onPickFolder: () -> Unit,
+    onImportSubtitle: () -> Unit
+) {
     var showSinger by remember { mutableStateOf(false) }
     val selectedSong by viewModel.selectedSong.collectAsState()
 
@@ -21,7 +25,8 @@ fun KtvApp(viewModel: MainViewModel, onPickFolder: () -> Unit) {
     if (showSinger && selectedSong != null) {
         SingerScreen(
             viewModel = viewModel,
-            onBack = { showSinger = false }
+            onBack = { showSinger = false },
+            onImportSubtitle = onImportSubtitle
         )
     } else {
         LibraryScreen(
