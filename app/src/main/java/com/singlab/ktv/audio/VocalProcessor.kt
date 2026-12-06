@@ -108,6 +108,43 @@ object VocalProcessor {
         return result
     }
 
+    /**
+     * 流式声道归一化 + 中置人声抵消。
+     * 输入任意声道数的 PCM16 数据块，恒输出立体声 PCM16，彻底消除
+     * “伴奏是单声道却按立体声步进”导致的播放错乱。
+     * 逐帧独立处理，无跨块状态，内存恒定。
+     */
+    class VocalSuppressionStream(
+        private val channels: Int,
+        strength: Float
+    ) {
+        private val amount = strength.coerceIn(0f, 1.5f)
+
+        fun process(chunk: ByteArray): ByteArray {
+            if (chunk.isEmpty()) return ByteArray(0)
+            val frames = chunk.size / (channels * 2)
+            if (frames <= 0) return ByteArray(0)
+            val out = ByteArray(frames * 4)
+            for (f in 0 until frames) {
+                val base = f * channels * 2
+                val l = readShort(chunk, base).toFloat()
+                val r = if (channels >= 2) readShort(chunk, base + 2).toFloat() else l
+                val o = f * 4
+                if (channels >= 2 && amount > 0.001f) {
+                    val center = (l + r) * 0.5f
+                    writeShort(out, o, l - amount * center)
+                    writeShort(out, o + 2, r - amount * center)
+                } else {
+                    val gain = if (amount <= 0.001f) 1f
+                    else (1f - 0.35f * amount).coerceIn(0.05f, 1f)
+                    writeShort(out, o, l * gain)
+                    writeShort(out, o + 2, r * gain)
+                }
+            }
+            return out
+        }
+    }
+
     fun readShort(bytes: ByteArray, offset: Int): Short {
         if (offset + 1 >= bytes.size) return 0
         return ((bytes[offset].toInt() and 0xFF) or

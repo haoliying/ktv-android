@@ -18,9 +18,23 @@ data class PcmAudio(
     val bitDepth: Int = 16
 )
 
+data class DecodedFormat(
+    val sampleRate: Int,
+    val channels: Int
+)
+
 object AudioDecoder {
 
-    fun decode(context: Context, uri: Uri): PcmAudio {
+    /**
+     * 流式解码：每解出一块 PCM16 就回调，绝不在内存里保存整首歌。
+     * onFormat 在任何 onChunk 之前调用一次，便于调用方按采样率/声道创建 WAV 写入器。
+     */
+    fun decodeStream(
+        context: Context,
+        uri: Uri,
+        onFormat: (DecodedFormat) -> Unit,
+        onChunk: (ByteArray) -> Unit
+    ): DecodedFormat {
         val extractor = MediaExtractor()
         extractor.setDataSource(context, uri, null)
 
@@ -35,6 +49,7 @@ object AudioDecoder {
             ?: throw IllegalStateException("音轨缺少 MIME 信息")
         val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+        val decodedFormat = DecodedFormat(sampleRate, channels)
 
         extractor.selectTrack(trackIndex)
         runCatching {
@@ -45,12 +60,12 @@ object AudioDecoder {
         codec.configure(format, null, null, 0)
         codec.start()
 
-        val output = ByteArrayOutputStream()
         val info = MediaCodec.BufferInfo()
-        val timeoutUs = 20_000L
+        val timeoutUs = 30_000L
         var inputEos = false
         var outputEos = false
         var encoding = AudioFormat.ENCODING_PCM_16BIT
+        var formatSent = false
 
         try {
             while (!outputEos) {
@@ -90,7 +105,14 @@ object AudioDecoder {
                             buffer.limit(info.offset + info.size)
                             val chunk = ByteArray(info.size)
                             buffer.get(chunk)
-                            output.write(chunk)
+                            val pcm16 = toPcm16(chunk, encoding)
+                            if (pcm16.isNotEmpty()) {
+                                if (!formatSent) {
+                                    onFormat(decodedFormat)
+                                    formatSent = true
+                                }
+                                onChunk(pcm16)
+                            }
                         }
                         codec.releaseOutputBuffer(outputIndex, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
@@ -105,8 +127,21 @@ object AudioDecoder {
             extractor.release()
         }
 
-        val normalized = toPcm16(output.toByteArray(), encoding)
-        return PcmAudio(normalized, sampleRate, channels, 16)
+        if (!formatSent) onFormat(decodedFormat)
+        return decodedFormat
+    }
+
+    /** 仅供短音频/参考分析使用；长音频请走 decodeStream。 */
+    fun decode(context: Context, uri: Uri): PcmAudio {
+        val output = ByteArrayOutputStream()
+        var rate = 44100
+        var ch = 1
+        decodeStream(
+            context, uri,
+            onFormat = { rate = it.sampleRate; ch = it.channels },
+            onChunk = { output.write(it, 0, it.size) }
+        )
+        return PcmAudio(output.toByteArray(), rate, ch, 16)
     }
 
     private fun selectAudioTrack(extractor: MediaExtractor): Int {

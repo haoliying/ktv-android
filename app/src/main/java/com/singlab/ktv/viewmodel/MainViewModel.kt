@@ -18,14 +18,17 @@ import com.singlab.ktv.data.SongEntity
 import com.singlab.ktv.data.SongLibrary
 import com.singlab.ktv.data.SongRepository
 import com.singlab.ktv.data.SettingsRepository
+import com.singlab.ktv.lyric.EmbeddedSubtitleExtractor
 import com.singlab.ktv.lyric.LyricGenerator
 import com.singlab.ktv.lyric.LyricParser
 import com.singlab.ktv.lyric.LyricLine
 import com.singlab.ktv.lyric.RecognizedLine
 import com.singlab.ktv.util.Permissions
 import com.singlab.ktv.util.ShareUtil
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +36,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -138,17 +142,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         referenceFrames = emptyList()
         backingTrack = null
         lyricsJob?.cancel()
-        loadSavedLyrics(song.id)
+        loadSavedLyrics(song)
         prepareKaraoke(song)
     }
 
-    private fun loadSavedLyrics(songId: String) {
+    private fun loadSavedLyrics(song: SongEntity) {
         lyricsJob = viewModelScope.launch {
-            repository.lyrics(songId).collect { entity ->
-                if (entity != null) {
-                    setLyrics(entity.lrc)
-                    _status.value = "已加载保存的字幕"
-                }
+            // 优先加载 Room 中已保存的字幕
+            val saved = repository.lyrics(song.id).firstOrNull()
+            if (saved != null && LyricParser.parse(saved.lrc).isNotEmpty()) {
+                setLyrics(saved.lrc)
+                _status.value = "已加载保存的字幕"
+                return@launch
+            }
+            // 其次尝试媒体内嵌字幕轨（srt/vtt/tx3g），命中率远高于语音识别
+            val embedded = withContext(Dispatchers.IO) {
+                EmbeddedSubtitleExtractor.extract(getApplication(), Uri.parse(song.uri))
+            }
+            if (embedded != null && LyricParser.parse(embedded).isNotEmpty()) {
+                setLyrics(embedded)
+                _status.value = "已从媒体内嵌字幕轨加载字幕"
+                // 持久化，下次直接读取
+                repository.saveLyric(song.id, embedded, source = "embedded")
             }
         }
     }
@@ -167,11 +182,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _status.value = "伴奏已就绪，可以开始演唱"
             } catch (e: Exception) {
                 backingTrack = null
-                _status.value = "伴奏生成失败，将使用原声音频：${e.message ?: "未知错误"}"
+                _status.value = "伴奏生成失败，将使用原声：${e.message ?: "未知错误"}"
             }
-            player.setMediaItem(MediaItem.fromUri(song.uri))
+            // 有伴奏时直接播放伴奏 WAV（稳定时钟，且与混音使用同一文件/采样率）；
+            // 无伴奏时退回原曲。原曲不再双重静音播放，避免两个时钟打架导致错乱。
+            val playUri = backingTrack?.file?.let { Uri.fromFile(it) } ?: Uri.parse(song.uri)
+            player.setMediaItem(MediaItem.fromUri(playUri))
+            player.volume = 1f
             player.prepare()
-            player.volume = if (backingTrack != null) 0f else 1f
             player.seekTo(0)
             player.play()
             _isPreparing.value = false
@@ -179,8 +197,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun replayFromStart() {
+        player.volume = 1f
         player.seekTo(0)
-        player.volume = if (backingTrack != null) 0f else 1f
         player.play()
     }
 
@@ -192,13 +210,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val song = _selectedSong.value ?: return
         if (mixer?.isRunning == true) return
         viewModelScope.launch {
-            _status.value = "正在分析原唱音高..."
-            if (referenceFrames.isEmpty()) {
-                referenceFrames = audioEngine.buildReferenceProfile(song)
-            }
             val track = backingTrack
             if (track == null) {
-                _status.value = "伴奏尚未准备好，无法录音"
+                _status.value = "伴奏尚未准备好，请稍候重试"
                 return@launch
             }
             if (!Permissions.hasAll(getApplication())) {
@@ -206,26 +220,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            singerFrames.clear()
-            val file = repository.newRecordingFile(song.id)
-            currentRecordingFile = file
-            mixer = audioEngine.createMixer(track, settings.value) { elapsed, samples ->
-                val pitch = PitchDetector.detectPitch(samples, track.pcm.sampleRate)
-                if (pitch != null && pitch.confidence >= 0.28f) {
-                    singerFrames += PitchFrame(elapsed, pitch.hz, pitch.confidence)
+            try {
+                _status.value = "正在分析原唱音高..."
+                if (referenceFrames.isEmpty()) {
+                    referenceFrames = audioEngine.buildReferenceProfile(song)
                 }
+
+                singerFrames.clear()
+                val file = repository.newRecordingFile(song.id)
+                currentRecordingFile = file
+                // 位置基准统一用 ExoPlayer 的播放进度，歌词高亮、混音、评分三者完全对齐。
+                mixer = audioEngine.createMixer(track, settings.value, { player.currentPosition }) { elapsed, samples ->
+                    val pitch = PitchDetector.detectPitch(samples, track.sampleRate)
+                    if (pitch != null && pitch.confidence >= 0.28f) {
+                        singerFrames += PitchFrame(elapsed, pitch.hz, pitch.confidence)
+                    }
+                }
+                // 伴奏从头播放，与混音同一时刻启动
+                player.volume = 1f
+                player.seekTo(0)
+                mixer?.start(file)
+                player.play()
+                _isRecording.value = true
+                _status.value = "录音中，唱完后点击停止并评分"
+            } catch (e: Exception) {
+                _status.value = "录音启动失败：${e.message ?: "未知错误"}"
+                _isRecording.value = false
+                mixer = null
             }
-            runCatching { mixer?.start(file) }
-                .onSuccess {
-                    player.seekTo(0)
-                    player.volume = 0f
-                    player.play()
-                    _isRecording.value = true
-                    _status.value = "录音中，唱完后点击停止并评分"
-                }
-                .onFailure { e ->
-                    _status.value = "录音启动失败：${e.message ?: "未知错误"}"
-                }
         }
     }
 
@@ -260,7 +282,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generateLyrics() {
-        if (_selectedSong.value == null) return
+        val song = _selectedSong.value ?: return
         val context = getApplication<Application>()
         if (!Permissions.hasAll(context)) {
             _status.value = "需要麦克风权限才能生成字幕"
@@ -290,12 +312,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         lyricGenerator = generator
         _isGeneratingLyrics.value = true
-        generator.start()
-
+        // 生成字幕必须听原唱（带人声），临时切回原始媒体
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(song.uri)))
         player.volume = 1f
+        player.prepare()
         player.seekTo(0)
         player.play()
-        _status.value = "第一遍识别中，请只播放原唱，尽量不要跟唱或说话..."
+        generator.start()
+        _status.value = "第一遍识别中，请保持安静只播放原唱，系统会自动连续识别..."
 
         lyricJob = viewModelScope.launch {
             while (isActive) {
@@ -320,7 +344,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         lyricGenerator = null
         _isGeneratingLyrics.value = false
         _partialLyric.value = ""
-        player.volume = if (backingTrack != null) 0f else 1f
+        // 恢复伴奏播放（若之前伴奏已就绪）
+        val song = _selectedSong.value
+        if (song != null) {
+            val playUri = backingTrack?.file?.let { Uri.fromFile(it) } ?: Uri.parse(song.uri)
+            player.setMediaItem(MediaItem.fromUri(playUri))
+            player.volume = 1f
+            player.prepare()
+            player.seekTo(0)
+            player.play()
+        }
 
         val lrc = LyricParser.toLrc(lyricEntries)
         val lineCount = LyricParser.parse(lrc).size
@@ -342,10 +375,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setOriginalVolume(value: Float) {
+        // 立即作用于正在运行的混音，无需重进歌曲
+        mixer?.backingVolume = value
         viewModelScope.launch { settingsRepository.setOriginalVolume(value) }
     }
 
     fun setMicVolume(value: Float) {
+        // 立即作用于正在运行的混音
+        mixer?.micVolume = value
         viewModelScope.launch { settingsRepository.setMicVolume(value) }
     }
 

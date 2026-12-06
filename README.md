@@ -5,8 +5,10 @@
 ## 下载
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
-- Release 页面：<https://github.com/haoliying/ktv-android/releases/tag/v1.0.0>
-- APK 直接下载（Release 资产）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.0/app-debug.apk>
+- Release 页面：<https://github.com/haoliying/ktv-android/releases>
+- 最新版 APK（v1.0.1）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.1/app-debug.apk>
+
+> **v1.0.1 修复说明**：修复了伴奏播放错乱、按钮点击崩溃（OOM）和字幕无法生成三个问题。伴奏改为流式生成并统一为 44.1kHz 立体声，播放/混音/评分共用同一时钟；原唱/麦克风音量可在演唱中实时调节；字幕优先读取媒体内嵌字幕轨，语音识别改为连续自动重启。请卸载旧版后安装新版。
 
 ## 技术栈
 
