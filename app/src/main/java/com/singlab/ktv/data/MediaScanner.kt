@@ -57,6 +57,8 @@ class MediaScanner(private val context: Context) {
                     uri = documentUri.toString(),
                     title = name.substringBeforeLast('.'),
                     artist = "文件夹曲库",
+                    fileName = name,
+                    path = readableSafPath(docId, name),
                     durationMs = 0L,
                     mimeType = mime.ifBlank { guessMime(name) },
                     libraryUri = treeUri.toString(),
@@ -74,7 +76,9 @@ class MediaScanner(private val context: Context) {
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.DURATION,
-            MediaStore.MediaColumns.ARTIST
+            MediaStore.MediaColumns.ARTIST,
+            MediaStore.MediaColumns.DATA,
+            MediaStore.MediaColumns.RELATIVE_PATH
         )
 
         val collections = listOf(
@@ -90,6 +94,8 @@ class MediaScanner(private val context: Context) {
                 val mimeIndex = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                 val durationIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
                 val artistIndex = cursor.getColumnIndex(MediaStore.MediaColumns.ARTIST)
+                val dataIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                val relativeIndex = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
 
                 while (cursor.moveToNext()) {
                     if (idIndex < 0) continue
@@ -107,12 +113,21 @@ class MediaScanner(private val context: Context) {
                     val artist = if (artistIndex >= 0) cursor.getString(artistIndex) ?: "" else ""
                     val duration = if (durationIndex >= 0) cursor.getLong(durationIndex) else 0L
                     val uri = ContentUris.withAppendedId(collection, mediaId)
+                    val dataPath = if (dataIndex >= 0) cursor.getString(dataIndex) ?: "" else ""
+                    val relativePath = if (relativeIndex >= 0) cursor.getString(relativeIndex) ?: "" else ""
+                    val readable = when {
+                        dataPath.isNotBlank() -> dataPath
+                        relativePath.isNotBlank() -> "内部存储/$relativePath$name"
+                        else -> name
+                    }
 
                     result += SongEntity(
                         id = "media|$collection|$mediaId",
                         uri = uri.toString(),
                         title = title,
                         artist = artist.ifBlank { "未知歌手" },
+                        fileName = name,
+                        path = readable,
                         durationMs = duration,
                         mimeType = mime.ifBlank { guessMime(name) },
                         libraryUri = "mediastore"
@@ -121,6 +136,24 @@ class MediaScanner(private val context: Context) {
             }
         }
         return result
+    }
+
+    /**
+     * SAF 的 documentId 形如 "primary:Music/歌名.mp3"（外部存储）或 "raw:/storage/..."。
+     * 转成用户能看懂的路径；不同机型前缀不同，取不到时退化为文件名。
+     */
+    private fun readableSafPath(docId: String, fileName: String): String {
+        return try {
+            val rawPath = when {
+                docId.startsWith("raw:/") -> docId.removePrefix("raw:")
+                docId.contains(':') -> docId.substringAfter(':')
+                else -> docId
+            }
+            if (rawPath.isBlank()) fileName
+            else "内部存储/$rawPath"
+        } catch (_: Exception) {
+            fileName
+        }
     }
 
     private fun isAudioOrVideo(name: String, mime: String): Boolean {

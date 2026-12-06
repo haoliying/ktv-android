@@ -6,8 +6,10 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.1）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.1/app-debug.apk>
+- 最新版 APK（v1.0.2）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.2/%E5%94%B1%E4%BA%ABKTV-v1.0.2.apk>（文件名：唱享KTV-v1.0.2.apk）
 
+> **v1.0.2 更新说明**：音乐列表现在直接显示文件名（含扩展名），点击任意歌曲可弹出详情，查看文件的完整存储位置、来源曲库、文件类型与 URI；同时支持按文件名/路径搜索。APK 文件名改为正式的「唱享KTV-v1.0.2.apk」，不再是默认的 app-debug。
+>
 > **v1.0.1 修复说明**：修复了伴奏播放错乱、按钮点击崩溃（OOM）和字幕无法生成三个问题。伴奏改为流式生成并统一为 44.1kHz 立体声，播放/混音/评分共用同一时钟；原唱/麦克风音量可在演唱中实时调节；字幕优先读取媒体内嵌字幕轨，语音识别改为连续自动重启。请卸载旧版后安装新版。
 
 ## 技术栈

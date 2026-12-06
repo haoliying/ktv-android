@@ -34,6 +34,8 @@ interface SongDao {
         SELECT * FROM songs
         WHERE title LIKE '%' || :keyword || '%'
            OR artist LIKE '%' || :keyword || '%'
+           OR fileName LIKE '%' || :keyword || '%'
+           OR path LIKE '%' || :keyword || '%'
         ORDER BY title COLLATE NOCASE ASC
         """
     )

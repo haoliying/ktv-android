@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -52,6 +54,7 @@ fun LibraryScreen(viewModel: MainViewModel, onPickFolder: () -> Unit) {
     val songs by viewModel.songs.collectAsState()
     val libraries by viewModel.libraries.collectAsState()
     var keyword by remember { mutableStateOf("") }
+    var detailSong by remember { mutableStateOf<SongEntity?>(null) }
 
     Scaffold(
         topBar = {
@@ -83,7 +86,7 @@ fun LibraryScreen(viewModel: MainViewModel, onPickFolder: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                placeholder = { Text("搜索歌曲或歌手") }
+                placeholder = { Text("搜索歌曲、歌手或文件名") }
             )
 
             Spacer(Modifier.height(12.dp))
@@ -137,20 +140,36 @@ fun LibraryScreen(viewModel: MainViewModel, onPickFolder: () -> Unit) {
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(songs, key = { it.id }) { song ->
-                        SongRow(song = song, onClick = { viewModel.openSong(song) })
+                        SongRow(
+                            song = song,
+                            onPlay = { viewModel.openSong(song) },
+                            onDetails = { detailSong = song }
+                        )
                     }
                 }
             }
         }
     }
+
+    val selected = detailSong
+    if (selected != null) {
+        SongDetailsDialog(
+            song = selected,
+            onDismiss = { detailSong = null },
+            onPlay = {
+                viewModel.openSong(selected)
+                detailSong = null
+            }
+        )
+    }
 }
 
 @Composable
-private fun SongRow(song: SongEntity, onClick: () -> Unit) {
+private fun SongRow(song: SongEntity, onPlay: () -> Unit, onDetails: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClick = onDetails),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
@@ -170,13 +189,18 @@ private fun SongRow(song: SongEntity, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = song.title,
+                    text = displayFileName(song),
                     style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${song.artist} · ${formatDuration(song.durationMs)}",
+                    text = buildList {
+                        if (song.artist.isNotBlank()) add(song.artist)
+                        val d = formatDuration(song.durationMs)
+                        if (d != "--:--") add(d)
+                        if (song.path.isNotBlank()) add(song.path)
+                    }.joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -187,9 +211,67 @@ private fun SongRow(song: SongEntity, onClick: () -> Unit) {
                 Badge { Text("字幕") }
             }
             Spacer(Modifier.width(8.dp))
-            Text("演唱", color = MaterialTheme.colorScheme.primary)
+            Text(
+                "演唱",
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable(onClick = onPlay)
+            )
         }
     }
+}
+
+@Composable
+private fun SongDetailsDialog(
+    song: SongEntity,
+    onDismiss: () -> Unit,
+    onPlay: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("文件详情") },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                InfoRow("文件名", displayFileName(song))
+                InfoRow("文件位置", song.path.ifBlank { "未知" })
+                InfoRow("来源", sourceLabel(song.libraryUri))
+                InfoRow("文件类型", song.mimeType.ifBlank { "未知" })
+                InfoRow("时长", formatDuration(song.durationMs))
+                InfoRow("URI", song.uri)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onPlay) { Text("演唱") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+private fun displayFileName(song: SongEntity): String {
+    return song.fileName.ifBlank { song.title }
+}
+
+private fun sourceLabel(libraryUri: String): String = when {
+    libraryUri == "mediastore" -> "系统媒体库"
+    libraryUri.startsWith("saf|") || libraryUri.startsWith("content://") -> "关联的系统文件夹"
+    libraryUri.isBlank() -> "未知"
+    else -> libraryUri
 }
 
 private fun formatDuration(ms: Long): String {

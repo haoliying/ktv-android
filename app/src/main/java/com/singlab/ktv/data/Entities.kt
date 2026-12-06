@@ -20,6 +20,8 @@ data class SongEntity(
     val uri: String,
     val title: String,
     val artist: String,
+    val fileName: String = "",
+    val path: String = "",
     val durationMs: Long = 0L,
     val mimeType: String = "",
     val libraryUri: String,
