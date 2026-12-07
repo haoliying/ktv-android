@@ -108,11 +108,14 @@ class KaraokeAudioEngine(
                     // -max_muxing_queue_size 防止 copy 视频 + 编码音频并发时队列溢出。
                     val args = arrayOf(
                         "-y", "-nostdin", "-loglevel", "error",
-                        "-max_muxing_queue_size", "4096",
                         "-i", src.absolutePath,
                         "-i", backing.file.absolutePath,
                         "-map", "0:v:0", "-map", "1:a:0",
                         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
+                        // 关键：-max_muxing_queue_size 是【输出选项】，必须放在输出文件之前，
+                        // 放到第一个 -i 之前会被当成输入选项应用到输入文件上，导致
+                        // "you are trying to apply an input option to an output file or vice versa" 解析失败。
+                        "-max_muxing_queue_size", "4096",
                         "-shortest",
                         tmp.absolutePath
                     )

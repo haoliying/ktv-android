@@ -6,7 +6,11 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.8）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.8/ChangXiangKTV-v1.0.8.apk>（文件名：ChangXiangKTV-v1.0.8.apk）
+- 最新版 APK（v1.0.9）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.9/ChangXiangKTV-v1.0.9.apk>（文件名：ChangXiangKTV-v1.0.9.apk）
+
+> **v1.0.9 更新说明**：
+> - 修复「视频合成失败：you are trying to apply an input option to an output file」：`-max_muxing_queue_size` 属于**输出选项**却被放在第一个 `-i` 之前，被 FFmpeg 当成输入选项应用到源视频导致解析失败。已移到输出文件之前，并用命令行复现验证修复有效。
+> - 合成失败仍会退回原始视频，保证画面不消失。
 
 > **v1.0.8 更新说明**：
 > - 修复「视频合成失败、只剩声音没画面」：伴奏合成视频时改用参数数组调用 FFmpeg（路径作为独立参数，避免含空格/特殊字符路径被错误切分），加入 mux 队列扩容与音频固定 44100Hz，提升合成成功率。
