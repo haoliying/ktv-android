@@ -270,14 +270,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                // 录音时静音播放器音轨（画面+时钟继续走），伴奏+人声由 mixer 的 AudioTrack 耳返，
-                // 避免合成文件里的伴奏与耳返伴奏双重播放。
-                player.volume = 0f
+                // 关键：录音时【不静音】合成播放器——伴奏由它持续输出（真机唯一可靠的发声路径）。
+                // mixer 的 AudioTrack 耳返只回送人声，避免双重伴奏；即便耳返不出声，伴奏也能听到。
                 player.seekTo(0)
+                player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
                 mixer?.start(file)
                 player.play()
                 _isRecording.value = true
-                _status.value = "录音已开始，唱完后点击停止并评分"
+                _status.value = "录音已开始（伴奏正常播放，戴耳机可听到自己的人声），唱完后点击停止并评分"
             } catch (e: Exception) {
                 _status.value = "录音启动失败：${e.message ?: "未知错误"}"
                 _isRecording.value = false
@@ -329,11 +329,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_selectedSong.value == null) return
         val result = synchronized(singerFrames) { ScoreEngine.score(singerFrames, referenceFrames) }
         _score.value = result
-        // 录音结束后恢复单播放器播放（合成文件含画面+伴奏，恢复音量即可）
-        val song = _selectedSong.value
-        if (song != null && backingTrack != null) {
-            startPlayback(song, seekToStart = false, resumePosition = player.currentPosition)
-        }
+        // 录音期间合成播放器一直在正常播放（画面+伴奏未中断），停止后无需重建媒体，
+        // 只需确保音量处于设置值即可，避免 seek 造成画面/声音卡顿重启。
+        player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
         // 记录本轮结果，交给用户确认保存或丢弃，不再静默保存
         pendingElapsedMs = elapsed
         pendingScore = result
@@ -558,10 +556,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setOriginalVolume(value: Float) {
-        // 单播放器方案：直接作用于播放器音量（合成文件音轨即伴奏），立即生效、无需重进歌曲。
-        // 录音时播放器被静音，此调节作用于 mixer 耳返的伴奏音量。
+        // 伴奏始终由合成播放器输出（录音期间也不静音），故音量调节直接作用于播放器，实时生效。
+        // mixer 耳返只含人声，backingVolume 不再参与，仅保留字段兼容。
         mixer?.backingVolume = value
-        if (!_isRecording.value && !_isGeneratingLyrics.value) {
+        if (!_isGeneratingLyrics.value) {
             player.volume = value.coerceIn(0f, 1f)
         }
         viewModelScope.launch { settingsRepository.setOriginalVolume(value) }

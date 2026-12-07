@@ -6,7 +6,11 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.10）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.10/ChangXiangKTV-v1.0.10.apk>（文件名：ChangXiangKTV-v1.0.10.apk）
+- 最新版 APK（v1.0.11）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.11/ChangXiangKTV-v1.0.11.apk>（文件名：ChangXiangKTV-v1.0.11.apk）
+
+> **v1.0.11 更新说明**：
+> - 修复「一点录音声音就停、停止录音才有声」：录音时不再静音合成播放器，伴奏始终正常播放；混音耳返改为只回送人声，避免双重伴奏。录音文件仍完整保存伴奏+人声混音。
+> - 停止录音不再重建媒体，避免画面/声音卡顿重启。
 
 > **v1.0.10 更新说明**：
 > - 修复「视频合成失败：... .mkv.tmp: Invalid argument」：临时输出文件名是双扩展名 `.mkv.tmp`，FFmpeg 无法从 `.tmp` 推断容器格式。已显式指定 `-f matroska`。

@@ -130,7 +130,11 @@ class AudioMixer(
 
     private fun mixLoop(framesPerBlock: Int) {
         val micBuffer = ShortArray(framesPerBlock)
+        // outputBuffer 写入录音文件（伴奏+人声）；monitorBuffer 用于耳返，只含人声。
+        // 伴奏由 ExoPlayer 单播放器持续输出（真机上独立 AudioTrack 耳返伴奏不出声），
+        // 这里耳返若再放伴奏会造成双重伴奏，故只回送人声。
         val outputBuffer = ByteArray(framesPerBlock * 4)
+        val monitorBuffer = ByteArray(framesPerBlock * 4)
         val backingBuffer = ByteArray(framesPerBlock * 4)
         var nextBackingFrame = 0L
 
@@ -173,12 +177,16 @@ class AudioMixer(
                 }
                 VocalProcessor.writeShort(outputBuffer, i * 4, left + mic)
                 VocalProcessor.writeShort(outputBuffer, i * 4 + 2, right + mic)
+                // 耳返只写人声（伴奏已由 ExoPlayer 单播放器输出，避免双重伴奏）
+                VocalProcessor.writeShort(monitorBuffer, i * 4, mic)
+                VocalProcessor.writeShort(monitorBuffer, i * 4 + 2, mic)
             }
 
             val bytes = read * 4
+            // 录音文件：伴奏+人声完整混音
             writer?.write(outputBuffer, 0, bytes)
-            // 耳返：混合后的伴奏+人声写入 AudioTrack，建议戴耳机演唱避免啸叫。
-            player?.write(outputBuffer, 0, bytes)
+            // 耳返：仅人声；若独立 AudioTrack 不出声，伴奏仍由播放器提供，用户至少能听到伴奏。
+            player?.write(monitorBuffer, 0, bytes)
             // 音高回调里的用户逻辑异常同样不能让混音线程崩溃。
             try {
                 onMicFrame?.invoke(elapsedMs, micBuffer.copyOf(read))
