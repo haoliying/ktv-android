@@ -103,19 +103,25 @@ class KaraokeAudioEngine(
                         FileOutputStream(src).use { fos -> ins.copyTo(fos, 256 * 1024) }
                     } ?: error("无法读取原始视频")
                     // 视频流直接拷贝（不重编码，速度快、无画质损失）；音频用压制后的伴奏。
-                    // -shortest 保证输出时长与视频一致；音频转 AAC 以兼容 MP4/MKV 容器。
-                    val cmd = listOf(
+                    // 关键：用 executeWithArguments 传参数数组，路径作为独立参数，
+                    // 绝不能用 execute(String) 手工拼引号——路径含空格/特殊字符会被错误切分导致合成失败。
+                    // -max_muxing_queue_size 防止 copy 视频 + 编码音频并发时队列溢出。
+                    val args = arrayOf(
                         "-y", "-nostdin", "-loglevel", "error",
-                        "-i", "\"${src.absolutePath}\"",
-                        "-i", "\"${backing.file.absolutePath}\"",
+                        "-max_muxing_queue_size", "4096",
+                        "-i", src.absolutePath,
+                        "-i", backing.file.absolutePath,
                         "-map", "0:v:0", "-map", "1:a:0",
-                        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
                         "-shortest",
-                        "\"${tmp.absolutePath}\""
-                    ).joinToString(" ")
-                    val session = FFmpegKit.execute(cmd)
+                        tmp.absolutePath
+                    )
+                    val session = FFmpegKit.executeWithArguments(args)
                     if (!ReturnCode.isSuccess(session.returnCode)) {
-                        val detail = session.failStackTrace ?: session.output?.takeLast(200) ?: "未知错误"
+                        // ffmpeg 真实报错在 output 里，failStackTrace 通常为空
+                        val detail = session.output?.takeLast(400)
+                            ?: session.failStackTrace
+                            ?: "返回码 ${session.returnCode}"
                         throw IllegalStateException("视频合成失败：$detail")
                     }
                     if (tmp.length() < 1024L) error("视频合成结果为空")

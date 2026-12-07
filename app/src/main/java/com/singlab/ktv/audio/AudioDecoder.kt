@@ -225,19 +225,20 @@ object AudioDecoder {
                     }
                 }
             }
-            val cmd = listOf(
+            // 用参数数组传路径，避免手工拼引号导致含空格/特殊字符路径解析失败
+            val args = arrayOf(
                 "-y", "-nostdin", "-loglevel", "error",
-                "-i", "\"${input.absolutePath}\"",
+                "-i", input.absolutePath,
                 "-vn", "-map", "0:a:0",
                 "-ac", "2", "-ar", "44100",
                 "-c:a", "pcm_s16le", "-f", "s16le",
-                "\"${pcm.absolutePath}\""
-            ).joinToString(" ")
-            val session = FFmpegKit.execute(cmd)
+                pcm.absolutePath
+            )
+            val session = FFmpegKit.executeWithArguments(args)
             if (!ReturnCode.isSuccess(session.returnCode)) {
-                val detail = session.failStackTrace
-                    ?: session.output?.takeLast(300)
-                    ?: "未知错误"
+                val detail = session.output?.takeLast(300)
+                    ?: session.failStackTrace
+                    ?: "返回码 ${session.returnCode}"
                 throw IllegalStateException("FFmpeg 解码失败：$detail")
             }
 

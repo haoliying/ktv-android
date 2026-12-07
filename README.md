@@ -6,8 +6,13 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.7）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.7/ChangXiangKTV-v1.0.7.apk>（文件名：ChangXiangKTV-v1.0.7.apk）
+- 最新版 APK（v1.0.8）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.8/ChangXiangKTV-v1.0.8.apk>（文件名：ChangXiangKTV-v1.0.8.apk）
 
+> **v1.0.8 更新说明**：
+> - 修复「视频合成失败、只剩声音没画面」：伴奏合成视频时改用参数数组调用 FFmpeg（路径作为独立参数，避免含空格/特殊字符路径被错误切分），加入 mux 队列扩容与音频固定 44100Hz，提升合成成功率。
+> - 合成失败时改为退回播放原始视频（保留画面），不再丢画面只留伴奏。
+> - FFmpeg 解码兜底同样改用参数数组，提升 MP2/WMA 等格式兼容性。
+>
 > **v1.0.7 更新说明**：
 > - 修复「有声音但很杂乱、不像原音乐」：根因是伴奏生成时对每块音频各自独立重采样，块边界不连续且逐块丢帧，叠加后产生周期性杂音与节奏错乱。本版去掉逐块重采样，直接采用解码器实际输出采样率写 WAV。
 > - 修复变调/变速：WAV 头改用解码器实际输出采样率（此前用 extractor 压缩流声明值，HE-AAC 等会翻倍导致音高错误）。

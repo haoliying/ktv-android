@@ -203,9 +203,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 playbackMedia = withContext(Dispatchers.IO) { audioEngine.preparePlayback(song, track) }
                 _status.value = if (playbackMedia?.hasVideo == true) "伴奏与视频已就绪，可以开始演唱" else "伴奏已就绪，可以开始演唱"
             } catch (e: Exception) {
-                // 合成失败仍退回纯伴奏 WAV 播放，保证至少有声音
-                backingTrack?.let { playbackMedia = PlaybackMedia(it.file, false) }
-                _status.value = "视频合成失败，已用纯伴奏播放：${e.message ?: "未知错误"}"
+                // 合成失败：退回播放原始媒体（保留画面+原声），而不是丢掉画面只放纯伴奏 WAV。
+                // playbackMedia=null 时 startPlayback 会用 song.uri 播放原始文件。
+                playbackMedia = null
+                _status.value = "伴奏视频合成失败，已播放原片：${e.message ?: "未知错误"}"
             }
             startPlayback(song, seekToStart = true)
             _isPreparing.value = false
@@ -543,7 +544,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!wasPlaying) player.pause()
                 _status.value = "伴奏已按 ${(suppression * 100).toInt()}% 压制强度更新"
             } catch (e: Exception) {
-                _status.value = "伴奏更新失败：${e.message ?: "未知错误"}"
+                // 重建/合成失败时退回原片，保证画面不丢失
+                playbackMedia = null
+                startPlayback(song, seekToStart = false, resumePosition = savedPosition)
+                if (!wasPlaying) player.pause()
+                _status.value = "伴奏更新失败，已播放原片：${e.message ?: "未知错误"}"
             } finally {
                 _isPreparing.value = false
             }
