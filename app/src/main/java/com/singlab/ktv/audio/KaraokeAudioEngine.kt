@@ -1,13 +1,18 @@
 package com.singlab.ktv.audio
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
 import com.singlab.ktv.data.KtvSettings
 import com.singlab.ktv.data.SongEntity
 import com.singlab.ktv.data.SongRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 data class BackingTrack(
@@ -16,6 +21,9 @@ data class BackingTrack(
     val channels: Int,
     val dataOffset: Long
 )
+
+/** 最终交给 ExoPlayer 播放的媒体：有视频轨时为合成文件，否则为纯伴奏 WAV。 */
+data class PlaybackMedia(val file: File, val hasVideo: Boolean)
 
 class KaraokeAudioEngine(
     private val context: Context,
@@ -70,6 +78,71 @@ class KaraokeAudioEngine(
             val info = WavReader.read(cacheFile)
             BackingTrack(cacheFile, info.sampleRate, info.channels, info.dataOffset)
         }
+
+    /**
+     * 生成最终播放媒体：若源文件含视频轨，用 FFmpeg 把压制后伴奏 mux 回视频，
+     * 让 ExoPlayer 单播放器同时输出画面与伴奏（双 AudioTrack 方案在部分机型无声）。
+     * 纯音频文件直接播放伴奏 WAV。
+     */
+    suspend fun preparePlayback(song: SongEntity, backing: BackingTrack): PlaybackMedia =
+        withContext(Dispatchers.IO) {
+            val hasVideo = hasVideoTrack(Uri.parse(song.uri))
+            if (!hasVideo) return@withContext PlaybackMedia(backing.file, false)
+
+            val out = repository.muxedVideoFile(song.id)
+            // 缓存命中：伴奏或源文件更新后通过 mtime 判断失效
+            val needRebuild = !out.exists() || out.length() < 1024L ||
+                out.lastModified() < backing.file.lastModified()
+            if (needRebuild) {
+                val tmp = File(out.parentFile, "${out.name}.tmp")
+                if (tmp.exists()) tmp.delete()
+                // content:// 需先复制到缓存，FFmpeg 无法直接打开 SAF Uri
+                val src = File(context.cacheDir, "ktv_mux_src_${song.id.hashCode()}")
+                try {
+                    context.contentResolver.openInputStream(Uri.parse(song.uri))?.use { ins ->
+                        FileOutputStream(src).use { fos -> ins.copyTo(fos, 256 * 1024) }
+                    } ?: error("无法读取原始视频")
+                    // 视频流直接拷贝（不重编码，速度快、无画质损失）；音频用压制后的伴奏。
+                    // -shortest 保证输出时长与视频一致；音频转 AAC 以兼容 MP4/MKV 容器。
+                    val cmd = listOf(
+                        "-y", "-nostdin", "-loglevel", "error",
+                        "-i", "\"${src.absolutePath}\"",
+                        "-i", "\"${backing.file.absolutePath}\"",
+                        "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                        "-shortest",
+                        "\"${tmp.absolutePath}\""
+                    ).joinToString(" ")
+                    val session = FFmpegKit.execute(cmd)
+                    if (!ReturnCode.isSuccess(session.returnCode)) {
+                        val detail = session.failStackTrace ?: session.output?.takeLast(200) ?: "未知错误"
+                        throw IllegalStateException("视频合成失败：$detail")
+                    }
+                    if (tmp.length() < 1024L) error("视频合成结果为空")
+                    tmp.renameTo(out)
+                } finally {
+                    runCatching { src.delete() }
+                    if (tmp.exists()) tmp.delete()
+                }
+            }
+            PlaybackMedia(out, true)
+        }
+
+    /** 检测媒体是否含视频轨（srt/tx3g 字幕轨不算）。 */
+    private fun hasVideoTrack(uri: Uri): Boolean {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/")) return true
+            }
+        } catch (_: Exception) {
+        } finally {
+            runCatching { extractor.release() }
+        }
+        return false
+    }
 
     // decodeStream 的 onFormat 回调里同步写入，供 onChunk 读取源文件声道数
     private var currentChannels: Int = 1

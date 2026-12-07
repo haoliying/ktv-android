@@ -124,6 +124,13 @@ class SongRepository(private val app: Application) {
         return File(dir, "${safeId}_sup${level}.wav")
     }
 
+    /** 压制后伴奏与原视频合成后的播放文件（MKV 容器兼容任意视频编码）。 */
+    fun muxedVideoFile(songId: String): File {
+        val dir = File(app.filesDir, "playback").apply { mkdirs() }
+        val safeId = songId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return File(dir, "${safeId}_karaoke.mkv")
+    }
+
     fun recordingsDir(): File {
         return File(app.getExternalFilesDir(null), "Recordings").apply { mkdirs() }
     }

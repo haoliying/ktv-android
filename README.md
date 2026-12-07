@@ -6,8 +6,13 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.5）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.5/ChangXiangKTV-v1.0.5.apk>（文件名：ChangXiangKTV-v1.0.5.apk）
+- 最新版 APK（v1.0.6）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.6/ChangXiangKTV-v1.0.6.apk>（文件名：ChangXiangKTV-v1.0.6.apk）
 
+> **v1.0.6 更新说明**：
+> - 修复「有画面但完全没声音」：v1.0.5 改用独立音轨输出伴奏，在部分真机被音频焦点/厂商策略压制导致无声。本版改为用 FFmpeg 把压制后伴奏合成回原视频，回到单播放器输出，声音与画面同时保证。
+> - 音量调节继续实时生效，直接作用于播放器；录音时由混音通道耳返，避免双重伴奏。
+> - 字幕降级：设备无语音识别服务时，自动尝试媒体内嵌字幕轨；仍无则明确引导「导入字幕文件」，并在界面说明本机限制。
+>
 > **v1.0.5 更新说明**：
 > - 修复调节“原唱压制/音量”时音乐从头开始、并偶发报错：滑块改为松手才提交，重建伴奏后原地续播而非 seek 到 0。
 > - 修复点击“开始录音”崩溃退出：改用 AudioTrack.Builder 构造、混音线程异常兜底、评分音高缓冲区扩容。

@@ -119,7 +119,7 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit, onImportSubtitle:
 
             Spacer(Modifier.height(12.dp))
 
-            LyricsCard(lyricLines, position, partialLyric, isGeneratingLyrics)
+            LyricsCard(lyricLines, position, partialLyric, isGeneratingLyrics, viewModel.speechAvailable)
 
             Spacer(Modifier.height(16.dp))
 
@@ -273,7 +273,8 @@ private fun LyricsCard(
     lines: List<com.singlab.ktv.lyric.LyricLine>,
     positionMs: Long,
     partial: String,
-    generating: Boolean
+    generating: Boolean,
+    speechAvailable: Boolean
 ) {
     val activeIndex = LyricParser.activeIndex(lines, positionMs)
     Card(
@@ -296,7 +297,10 @@ private fun LyricsCard(
             }
             if (lines.isEmpty()) {
                 Text(
-                    "暂无字幕。点击“第一遍生成字幕”，系统会按原唱生成并保存，下次直接显示。",
+                    if (speechAvailable)
+                        "暂无字幕。点击“第一遍生成字幕”，系统会按原唱生成并保存，下次直接显示。"
+                    else
+                        "本机无语音识别服务，自动听写不可用。请点“导入字幕文件”加载 LRC/SRT/VTT；带内嵌字幕的视频会自动读取。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

@@ -8,9 +8,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.singlab.ktv.audio.AudioMixer
-import com.singlab.ktv.audio.BackingPlayback
 import com.singlab.ktv.audio.BackingTrack
 import com.singlab.ktv.audio.KaraokeAudioEngine
+import com.singlab.ktv.audio.PlaybackMedia
 import com.singlab.ktv.audio.PitchDetector
 import com.singlab.ktv.audio.PitchFrame
 import com.singlab.ktv.audio.ScoreEngine
@@ -71,6 +71,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isGeneratingLyrics = MutableStateFlow(false)
     val isGeneratingLyrics = _isGeneratingLyrics.asStateFlow()
 
+    // 设备是否具备系统语音识别服务，用于 UI 决定字幕策略与提示文案
+    val speechAvailable: Boolean = LyricGenerator.isAvailable(getApplication())
+
     private val _score = MutableStateFlow<ScoreResult?>(null)
     val score = _score.asStateFlow()
 
@@ -95,7 +98,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private enum class PendingAction { RECORD, LYRICS }
 
     private var backingTrack: BackingTrack? = null
-    private var backingPlayback: BackingPlayback? = null
+    // 最终交给 ExoPlayer 播放的媒体（含视频时为合成文件，否则为纯伴奏 WAV）
+    private var playbackMedia: PlaybackMedia? = null
     private var mixer: AudioMixer? = null
     private var currentRecordingFile: File? = null
     private var referenceFrames: List<PitchFrame> = emptyList()
@@ -154,8 +158,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         singerFrames.clear()
         referenceFrames = emptyList()
         backingTrack = null
-        backingPlayback?.stop()
-        backingPlayback = null
+        playbackMedia = null
         rebuildJob?.cancel()
         lyricsJob?.cancel()
         loadSavedLyrics(song)
@@ -194,56 +197,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _status.value = "正在生成伴奏，请稍候..."
             try {
                 val suppression = settings.value.vocalSuppression
-                backingTrack = audioEngine.prepareBacking(song, suppression)
-                _status.value = "伴奏已就绪，可以开始演唱"
+                val track = withContext(Dispatchers.IO) { audioEngine.prepareBacking(song, suppression) }
+                backingTrack = track
+                // 有视频轨时用 FFmpeg 把伴奏合成回视频，单播放器同时输出画面与伴奏（避免双通道无声）
+                playbackMedia = withContext(Dispatchers.IO) { audioEngine.preparePlayback(song, track) }
+                _status.value = if (playbackMedia?.hasVideo == true) "伴奏与视频已就绪，可以开始演唱" else "伴奏已就绪，可以开始演唱"
             } catch (e: Exception) {
-                backingTrack = null
-                _status.value = "伴奏生成失败，将使用原声：${e.message ?: "未知错误"}"
+                // 合成失败仍退回纯伴奏 WAV 播放，保证至少有声音
+                backingTrack?.let { playbackMedia = PlaybackMedia(it.file, false) }
+                _status.value = "视频合成失败，已用纯伴奏播放：${e.message ?: "未知错误"}"
             }
-            startVideoWithBacking(song, seekToStart = true)
+            startPlayback(song, seekToStart = true)
             _isPreparing.value = false
         }
     }
 
     /**
-     * 统一播放入口：ExoPlayer 始终播放原始媒体（保留 MKV/MP4 视频画面）作为时钟，
-     * 有伴奏时静音播放器音量、由 BackingPlayback 输出已压制人声的伴奏；
-     * 无伴奏时恢复正常音量播放原声。
+     * 统一播放入口：ExoPlayer 单播放器播放最终媒体（有视频=压制伴奏合成文件，无视频=伴奏 WAV）。
+     * 单播放器输出可确保真机一定有声音；无伴奏时退回原始媒体原声。
      */
-    private fun startVideoWithBacking(song: SongEntity, seekToStart: Boolean, resumePosition: Long = 0L) {
-        backingPlayback?.stop()
-        backingPlayback = null
-        val track = backingTrack
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(song.uri)))
-        if (track != null) {
-            // 有伴奏：播放器静音只负责画面与时钟，声音走独立伴奏通道
-            player.volume = 0f
-        } else {
-            player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
-        }
+    private fun startPlayback(song: SongEntity, seekToStart: Boolean, resumePosition: Long = 0L) {
+        val media = playbackMedia
+        val uri = media?.file?.let { Uri.fromFile(it) } ?: Uri.parse(song.uri)
+        player.setMediaItem(MediaItem.fromUri(uri))
+        // 音量直接作用于单播放器（合成文件里的音轨就是伴奏/原声）
+        player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
         player.prepare()
         if (seekToStart) player.seekTo(0) else player.seekTo(resumePosition)
         player.play()
-
-        if (track != null) {
-            val playback = BackingPlayback(
-                track.file, track.dataOffset, track.sampleRate
-            ) { player.currentPosition }
-            playback.volume = settings.value.originalVolume
-            try {
-                playback.start()
-                backingPlayback = playback
-            } catch (e: Exception) {
-                // 独立伴奏启动失败时退回原声，保证至少能播放
-                player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
-                _status.value = "伴奏播放失败，已切回原声：${e.message ?: "未知错误"}"
-            }
-        }
     }
 
     fun replayFromStart() {
-        // 有伴奏时播放器保持静音，声音由 BackingPlayback 输出（它会跟随进度回到开头）
-        if (backingTrack == null) player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
+        // 单播放器：直接 seek 到开头，音量保持当前设置
+        player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
         player.seekTo(0)
         player.play()
     }
@@ -274,9 +260,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 synchronized(singerFrames) { singerFrames.clear() }
                 val file = repository.newRecordingFile(song.id)
                 currentRecordingFile = file
-                // 录音时暂停独立伴奏通道，避免与混音耳返双重播放伴奏
-                backingPlayback?.stop()
-                backingPlayback = null
                 // 位置基准统一用 ExoPlayer 的播放进度，歌词高亮、混音、评分三者完全对齐。
                 mixer = audioEngine.createMixer(track, settings.value, { player.currentPosition }) { elapsed, samples ->
                     val pitch = PitchDetector.detectPitch(samples, track.sampleRate)
@@ -286,7 +269,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                // 播放器保持静音（画面+时钟），伴奏与混音由 mixer 的 AudioTrack 输出
+                // 录音时静音播放器音轨（画面+时钟继续走），伴奏+人声由 mixer 的 AudioTrack 耳返，
+                // 避免合成文件里的伴奏与耳返伴奏双重播放。
                 player.volume = 0f
                 player.seekTo(0)
                 mixer?.start(file)
@@ -297,12 +281,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _status.value = "录音启动失败：${e.message ?: "未知错误"}"
                 _isRecording.value = false
                 mixer = null
-                // 恢复伴奏通道
-                backingTrack?.let { t ->
-                    val pb = BackingPlayback(t.file, t.dataOffset, t.sampleRate) { player.currentPosition }
-                    pb.volume = settings.value.originalVolume
-                    runCatching { pb.start(); backingPlayback = pb }
-                }
+                // 恢复合成播放器的音量
+                player.volume = settings.value.originalVolume.coerceIn(0f, 1f)
             }
         }
         // 参考音高分析放到后台，不再阻塞录音启动（此前同步分析整首歌导致按钮像“没反应”）
@@ -348,10 +328,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_selectedSong.value == null) return
         val result = synchronized(singerFrames) { ScoreEngine.score(singerFrames, referenceFrames) }
         _score.value = result
-        // 录音结束后恢复独立伴奏通道（保留视频画面）
+        // 录音结束后恢复单播放器播放（合成文件含画面+伴奏，恢复音量即可）
         val song = _selectedSong.value
         if (song != null && backingTrack != null) {
-            startVideoWithBacking(song, seekToStart = false, resumePosition = player.currentPosition)
+            startPlayback(song, seekToStart = false, resumePosition = player.currentPosition)
         }
         // 记录本轮结果，交给用户确认保存或丢弃，不再静默保存
         pendingElapsedMs = elapsed
@@ -442,8 +422,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!LyricGenerator.isAvailable(context)) {
-            // 系统无语音识别服务时不再卡死，提示可靠的替代方案
-            _status.value = "系统无语音识别服务，请点“导入字幕文件”加载 LRC/SRT/VTT"
+            // 设备无系统语音识别服务：自动听写依赖设备厂商，改用可靠的字幕来源。
+            // 先尝试媒体内嵌字幕轨，仍无则引导导入外挂字幕文件。
+            viewModelScope.launch {
+                val embedded = withContext(Dispatchers.IO) {
+                    EmbeddedSubtitleExtractor.extract(getApplication(), Uri.parse(song.uri))
+                }
+                if (embedded != null && LyricParser.parse(embedded).isNotEmpty()) {
+                    repository.saveLyric(song.id, embedded, source = "embedded")
+                    setLyrics(embedded)
+                    _status.value = "已从媒体内嵌字幕轨加载字幕"
+                } else {
+                    _status.value = "本机无语音识别服务，无法自动听写；请点“导入字幕文件”加载 LRC/SRT/VTT"
+                }
+            }
             return
         }
 
@@ -466,9 +458,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         lyricGenerator = generator
         _isGeneratingLyrics.value = true
-        // 生成字幕必须听原唱（带人声）：停掉伴奏通道，原始媒体恢复正常音量
-        backingPlayback?.stop()
-        backingPlayback = null
+        // 生成字幕必须听原唱（带人声）：直接播放原始媒体，恢复正常音量
         player.setMediaItem(MediaItem.fromUri(Uri.parse(song.uri)))
         player.volume = 1f
         player.prepare()
@@ -500,10 +490,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         lyricGenerator = null
         _isGeneratingLyrics.value = false
         _partialLyric.value = ""
-        // 恢复伴奏播放（若之前伴奏已就绪），保留视频画面
+        // 恢复单播放器播放（合成文件含画面+伴奏，或纯伴奏 WAV）
         val song = _selectedSong.value
         if (song != null) {
-            startVideoWithBacking(song, seekToStart = true)
+            startPlayback(song, seekToStart = true)
         }
 
         val lrc = LyricParser.toLrc(lyricEntries)
@@ -546,8 +536,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val track = withContext(Dispatchers.IO) { audioEngine.prepareBacking(song, suppression) }
                 backingTrack = track
-                // 复用统一播放入口：视频画面保留、伴奏通道重建、进度原地恢复
-                startVideoWithBacking(song, seekToStart = false, resumePosition = savedPosition)
+                // 压制强度变化后需重新合成视频（缓存按 mtime 自动失效）
+                playbackMedia = withContext(Dispatchers.IO) { audioEngine.preparePlayback(song, track) }
+                // 复用统一播放入口：画面保留、进度原地恢复
+                startPlayback(song, seekToStart = false, resumePosition = savedPosition)
                 if (!wasPlaying) player.pause()
                 _status.value = "伴奏已按 ${(suppression * 100).toInt()}% 压制强度更新"
             } catch (e: Exception) {
@@ -561,11 +553,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setOriginalVolume(value: Float) {
-        // 立即作用于正在运行的混音、伴奏通道与播放器，无需重进歌曲
+        // 单播放器方案：直接作用于播放器音量（合成文件音轨即伴奏），立即生效、无需重进歌曲。
+        // 录音时播放器被静音，此调节作用于 mixer 耳返的伴奏音量。
         mixer?.backingVolume = value
-        backingPlayback?.volume = value
-        // 有伴奏时播放器保持静音（声音由伴奏通道输出）；无伴奏时才用播放器音量
-        if (backingTrack == null) player.volume = value.coerceIn(0f, 1f)
+        if (!_isRecording.value && !_isGeneratingLyrics.value) {
+            player.volume = value.coerceIn(0f, 1f)
+        }
         viewModelScope.launch { settingsRepository.setOriginalVolume(value) }
     }
 
@@ -578,16 +571,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun leaveKaraoke() {
         if (_isGeneratingLyrics.value) stopLyricGeneration()
         if (_isRecording.value) stopRecording()
-        backingPlayback?.stop()
-        backingPlayback = null
         player.pause()
     }
 
     fun clearSelection() {
         _selectedSong.value = null
         backingTrack = null
-        backingPlayback?.stop()
-        backingPlayback = null
+        playbackMedia = null
     }
 
     override fun onCleared() {
@@ -597,7 +587,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         lyricsJob?.cancel()
         runCatching { lyricGenerator?.destroy() }
         runCatching { mixer?.stop() }
-        backingPlayback?.stop()
         player.release()
         super.onCleared()
     }
