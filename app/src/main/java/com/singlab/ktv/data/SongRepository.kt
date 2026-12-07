@@ -130,8 +130,12 @@ class SongRepository(private val app: Application) {
     /** 压制后伴奏与原视频合成后的播放文件（MKV 容器兼容任意视频编码）。 */
     fun muxedVideoFile(songId: String): File {
         val dir = File(app.filesDir, "playback").apply { mkdirs() }
-        val safeId = songId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return File(dir, "${safeId}_${backingAlgo}_karaoke.mkv")
+        // SAF 歌曲 ID 是整条超长 URI（含斜杠、百分号编码、空格、中文等），
+        // 即使把非法字符替换成下划线，生成的文件名仍极长且可能夹带空格，
+        // FFmpeg 打开这种输出路径时报 "Invalid argument"。
+        // 改用短哈希名（十六进制、纯 ASCII、长度固定），与 mux 输入缓存的命名方式一致，彻底规避路径解析问题。
+        val shortId = Integer.toHexString(songId.hashCode())
+        return File(dir, "${shortId}_${backingAlgo}_karaoke.mkv")
     }
 
     fun recordingsDir(): File {

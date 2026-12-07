@@ -6,7 +6,12 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.9）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.9/ChangXiangKTV-v1.0.9.apk>（文件名：ChangXiangKTV-v1.0.9.apk）
+- 最新版 APK（v1.0.10）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.10/ChangXiangKTV-v1.0.10.apk>（文件名：ChangXiangKTV-v1.0.10.apk）
+
+> **v1.0.10 更新说明**：
+> - 修复「视频合成失败：... .mkv.tmp: Invalid argument」：临时输出文件名是双扩展名 `.mkv.tmp`，FFmpeg 无法从 `.tmp` 推断容器格式。已显式指定 `-f matroska`。
+> - 合成播放文件改用短哈希文件名，避免超长 SAF URI 路径导致的参数解析问题。
+> - 已用命令行完整复现并验证修复。
 
 > **v1.0.9 更新说明**：
 > - 修复「视频合成失败：you are trying to apply an input option to an output file」：`-max_muxing_queue_size` 属于**输出选项**却被放在第一个 `-i` 之前，被 FFmpeg 当成输入选项应用到源视频导致解析失败。已移到输出文件之前，并用命令行复现验证修复有效。

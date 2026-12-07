@@ -117,6 +117,9 @@ class KaraokeAudioEngine(
                         // "you are trying to apply an input option to an output file or vice versa" 解析失败。
                         "-max_muxing_queue_size", "4096",
                         "-shortest",
+                        // 显式指定容器为 matroska：输出临时文件是 xxx.mkv.tmp 双扩展名，
+                        // FFmpeg 无法从 .tmp 推断格式会误判，显式 -f 消除歧义。
+                        "-f", "matroska",
                         tmp.absolutePath
                     )
                     val session = FFmpegKit.executeWithArguments(args)
