@@ -77,12 +77,8 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit, onImportSubtitle:
             TopAppBar(
                 title = { Text(song?.title ?: "演唱") },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        viewModel.leaveKaraoke()
-                        viewModel.clearSelection()
-                        onBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回曲库")
                     }
                 }
             )

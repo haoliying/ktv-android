@@ -50,9 +50,14 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(viewModel: MainViewModel, onPickFolder: () -> Unit) {
+fun LibraryScreen(
+    viewModel: MainViewModel,
+    onPickFolder: () -> Unit,
+    onResumeKaraoke: () -> Unit = {}
+) {
     val songs by viewModel.songs.collectAsState()
     val libraries by viewModel.libraries.collectAsState()
+    val selectedSong by viewModel.selectedSong.collectAsState()
     var keyword by remember { mutableStateOf("") }
     var detailSong by remember { mutableStateOf<SongEntity?>(null) }
 
@@ -61,6 +66,14 @@ fun LibraryScreen(viewModel: MainViewModel, onPickFolder: () -> Unit) {
             TopAppBar(
                 title = { Text("唱享 KTV") },
                 actions = {
+                    // 有正在播放/演唱的歌曲时，提供返回播放页的入口（声音在后台持续播放）
+                    if (selectedSong != null) {
+                        TextButton(onClick = onResumeKaraoke) {
+                            Icon(Icons.Filled.MusicNote, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("返回播放")
+                        }
+                    }
                     IconButton(onClick = onPickFolder) {
                         Icon(Icons.Filled.CreateNewFolder, contentDescription = "添加曲库文件夹")
                     }

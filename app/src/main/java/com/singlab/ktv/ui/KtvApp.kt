@@ -31,7 +31,8 @@ fun KtvApp(
     } else {
         LibraryScreen(
             viewModel = viewModel,
-            onPickFolder = onPickFolder
+            onPickFolder = onPickFolder,
+            onResumeKaraoke = { if (selectedSong != null) showSinger = true }
         )
     }
 }

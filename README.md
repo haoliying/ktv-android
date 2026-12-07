@@ -6,7 +6,10 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.11）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.11/ChangXiangKTV-v1.0.11.apk>（文件名：ChangXiangKTV-v1.0.11.apk）
+- 最新版 APK（v1.0.12）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.12/ChangXiangKTV-v1.0.12.apk>（文件名：ChangXiangKTV-v1.0.12.apk）
+
+> **v1.0.12 更新说明**：
+> - 修复「播放时进入选曲页后回不去播放页」：曲库页在有正在播放的歌曲时，顶栏新增「返回播放」按钮；播放页返回曲库不再清空歌曲或暂停，声音在后台持续播放，可随时返回。
 
 > **v1.0.11 更新说明**：
 > - 修复「一点录音声音就停、停止录音才有声」：录音时不再静音合成播放器，伴奏始终正常播放；混音耳返改为只回送人声，避免双重伴奏。录音文件仍完整保存伴奏+人声混音。
