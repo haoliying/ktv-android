@@ -2,8 +2,7 @@ package com.singlab.ktv.lyric
 
 import android.content.Context
 import android.net.Uri
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 
 /**
@@ -12,15 +11,28 @@ import java.nio.charset.StandardCharsets
  */
 object SubtitleImporter {
 
-    /** 读取 Uri 文本，支持 SAF content:// 与 file:// */
-    fun readText(context: Context, uri: Uri): String? = try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { reader ->
-                reader.readText()
+    /** 读取 Uri 文本，支持 SAF content:// 与 file://；UTF-8 解码异常时回退 GBK。 */
+    fun readText(context: Context, uri: Uri): String? {
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return null
+            // 去掉 UTF-8 BOM 后优先按 UTF-8 严格解码；失败则用 GBK（中文字幕常见编码）
+            val body = if (bytes.size >= 3 && (bytes[0].toInt() and 0xFF) == 0xEF &&
+                (bytes[1].toInt() and 0xFF) == 0xBB && (bytes[2].toInt() and 0xFF) == 0xBF
+            ) bytes.copyOfRange(3, bytes.size) else bytes
+            try {
+                String(body, StandardCharsets.UTF_8).also { validateUtf8(body) }
+            } catch (_: Exception) {
+                String(body, Charset.forName("GBK"))
             }
+        } catch (_: Exception) {
+            null
         }
-    } catch (_: Exception) {
-        null
+    }
+
+    /** 用严格解码器校验 UTF-8 合法性，避免 GBK 字节被 UTF-8 替换符吞掉却不报错。 */
+    private fun validateUtf8(bytes: ByteArray) {
+        StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes))
     }
 
     /**

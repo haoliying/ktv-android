@@ -37,6 +37,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -132,21 +135,21 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit, onImportSubtitle:
                         label = "原唱压制",
                         value = settings.vocalSuppression,
                         range = 0f..1.5f,
-                        display = "${(settings.vocalSuppression * 100).toInt()}%",
+                        display = { "${(it * 100).toInt()}%" },
                         onChange = { viewModel.setVocalSuppression(it) }
                     )
                     SettingSlider(
                         label = "原唱/伴奏音量",
                         value = settings.originalVolume,
                         range = 0f..1.5f,
-                        display = "${(settings.originalVolume * 100).toInt()}%",
+                        display = { "${(it * 100).toInt()}%" },
                         onChange = { viewModel.setOriginalVolume(it) }
                     )
                     SettingSlider(
                         label = "麦克风音量",
                         value = settings.micVolume,
                         range = 0f..2f,
-                        display = "${(settings.micVolume * 100).toInt()}%",
+                        display = { "${(it * 100).toInt()}%" },
                         onChange = { viewModel.setMicVolume(it) }
                     )
                     Text(
@@ -326,17 +329,21 @@ private fun SettingSlider(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
-    display: String,
+    display: (Float) -> String,
     onChange: (Float) -> Unit
 ) {
+    // 本地即时值：拖动时只更新 UI 与数值显示，松手才提交到 ViewModel。
+    // 这样避免 Slider 每帧回调触发重建伴奏/seekTo(0) 造成的从头播放与并发报错。
+    var local by remember(value) { mutableStateOf(value) }
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
-            Text(display, color = Accent, style = MaterialTheme.typography.bodyLarge)
+            Text(display(local), color = Accent, style = MaterialTheme.typography.bodyLarge)
         }
         Slider(
-            value = value,
-            onValueChange = onChange,
+            value = local,
+            onValueChange = { local = it },
+            onValueChangeFinished = { onChange(local) },
             valueRange = range,
             modifier = Modifier.fillMaxWidth()
         )

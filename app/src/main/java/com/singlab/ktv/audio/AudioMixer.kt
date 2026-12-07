@@ -1,10 +1,11 @@
 package com.singlab.ktv.audio
 
+import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.util.Log
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.max
@@ -37,55 +38,94 @@ class AudioMixer(
 
     fun start(outputFile: File) {
         if (running) return
+        var record: AudioRecord? = null
+        var track: AudioTrack? = null
+        var reader: RandomAccessFile? = null
+        var wavWriter: StreamingWavWriter? = null
+        try {
+            val minRecordBuffer = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            require(minRecordBuffer > 0) { "当前采样率不支持麦克风采集：$sampleRate" }
+            val recordBufferSize = max(minRecordBuffer * 2, sampleRate / 5)
 
-        val minRecordBuffer = AudioRecord.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        require(minRecordBuffer > 0) { "当前采样率不支持麦克风采集：$sampleRate" }
-        val recordBufferSize = max(minRecordBuffer * 2, sampleRate / 5)
+            val minTrackBuffer = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            require(minTrackBuffer > 0) { "当前采样率不支持耳返播放：$sampleRate" }
+            val trackBufferSize = max(minTrackBuffer, sampleRate * 4 / 10)
 
-        // 耳返/监听用：立体声。buffer 取 0.2 秒，足够稳。
-        val minTrackBuffer = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_STEREO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        val trackBufferSize = max(minTrackBuffer, sampleRate * 4 / 10)
+            record = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                recordBufferSize
+            )
+            require(record.state == AudioRecord.STATE_INITIALIZED) { "麦克风初始化失败，可能被其他应用占用" }
 
-        val audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            recordBufferSize
-        )
-        require(audioRecord.state == AudioRecord.STATE_INITIALIZED) { "麦克风初始化失败，可能被其他应用占用" }
+            // 用 Builder 构造（废弃构造函数在部分高版本系统上会抛异常导致崩溃）
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .build()
+                )
+                .setBufferSizeInBytes(trackBufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
 
-        val audioTrack = AudioTrack(
-            AudioManager.STREAM_MUSIC,
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_STEREO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            trackBufferSize,
-            AudioTrack.MODE_STREAM
-        )
+            reader = RandomAccessFile(backingFile, "r")
+            reader.seek(backingDataOffset)
+            wavWriter = StreamingWavWriter(outputFile, sampleRate, 2)
 
-        val reader = RandomAccessFile(backingFile, "r")
-        reader.seek(backingDataOffset)
+            recorder = record
+            player = track
+            backingReader = reader
+            writer = wavWriter
+            running = true
 
-        recorder = audioRecord
-        player = audioTrack
-        backingReader = reader
-        writer = StreamingWavWriter(outputFile, sampleRate, 2)
-        running = true
+            record.startRecording()
+            track.play()
+            // 音高检测要求 >=512 样本（见 PitchDetector），用 25ms 块；
+            // 仍是一次性整块读取伴奏，避免逐帧 seek 卡顿。
+            val blockFrames = max(sampleRate / 40, 512)
+            mixerThread = Thread({ mixLoopSafe(blockFrames) }, "ktv-audio-mixer").apply { start() }
+        } catch (e: Exception) {
+            // 初始化失败时释放已分配的资源，不让异常导致进程崩溃
+            runCatching { record?.release() }
+            runCatching { track?.release() }
+            runCatching { reader?.close() }
+            runCatching { wavWriter?.close() }
+            recorder = null
+            player = null
+            backingReader = null
+            writer = null
+            running = false
+            throw e
+        }
+    }
 
-        audioRecord.startRecording()
-        audioTrack.play()
-        // 固定帧块（10ms）：伴奏推进与麦克风读取解耦，按独立音频时钟对齐。
-        val blockFrames = sampleRate / 100
-        mixerThread = Thread({ mixLoop(blockFrames) }, "ktv-audio-mixer").apply { start() }
+    /** 后台线程里的任何异常都必须被吞掉，否则会导致整个进程崩溃退出。 */
+    private fun mixLoopSafe(framesPerBlock: Int) {
+        try {
+            mixLoop(framesPerBlock)
+        } catch (t: Throwable) {
+            Log.e("AudioMixer", "混音线程异常，已安全停止", t)
+            running = false
+        }
     }
 
     private fun mixLoop(framesPerBlock: Int) {
@@ -98,16 +138,14 @@ class AudioMixer(
             val read = recorder?.read(micBuffer, 0, framesPerBlock) ?: break
             if (read <= 0) continue
 
-            // 伴奏推进由 nanoTime 时钟决定，而不是麦克风读取速度。
-            // 这样即使麦克风 read 变慢/抖动，伴奏也不会跟着乱。
+            // 伴奏推进由播放时钟决定，而不是麦克风读取速度，避免节奏错乱。
             val elapsedMs = elapsedMs()
             val targetBackingFrame = (elapsedMs * sampleRate) / 1000L
 
-            // 一次读取整块伴奏（顺序读取，避免逐帧 seek 造成的卡顿）
             val reader = backingReader
             var backingAvailable = 0
             if (reader != null) {
-                // 若因时钟漂移落后较多，直接同步到目标位置，最多丢弃少量帧
+                // 时钟漂移落后较多时直接同步到目标位置，最多丢弃少量帧
                 if (nextBackingFrame < targetBackingFrame - sampleRate / 10) {
                     nextBackingFrame = targetBackingFrame
                 }
@@ -139,10 +177,14 @@ class AudioMixer(
 
             val bytes = read * 4
             writer?.write(outputBuffer, 0, bytes)
-            // 耳返：把混合后的伴奏+人声写入 AudioTrack。MIC 与扬声器同时开可能有啸叫风险，
-            // 建议戴耳机演唱。
+            // 耳返：混合后的伴奏+人声写入 AudioTrack，建议戴耳机演唱避免啸叫。
             player?.write(outputBuffer, 0, bytes)
-            onMicFrame?.invoke(elapsedMs, micBuffer.copyOf(read))
+            // 音高回调里的用户逻辑异常同样不能让混音线程崩溃。
+            try {
+                onMicFrame?.invoke(elapsedMs, micBuffer.copyOf(read))
+            } catch (t: Throwable) {
+                Log.e("AudioMixer", "音高回调异常，已忽略", t)
+            }
         }
     }
 
