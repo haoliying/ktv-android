@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.roundToInt
 
 data class BackingTrack(
     val file: File,
@@ -32,34 +31,35 @@ class KaraokeAudioEngine(
 
     /**
      * 流式生成伴奏 WAV：解码一块、抵消一块、写一块，内存中始终只有单个音频块。
-     * 输出统一为 44.1kHz 立体声，从根本上避免采样率/声道不一致造成的错乱。
+     *
+     * 关键：直接采用解码器【实际输出】采样率写 WAV，不做逐块重采样。
+     * 之前逐块线性插值重采样会在块边界产生样本不连续、且每块帧数向下取整造成丢帧，
+     * 叠加后表现为周期性杂音与节奏错乱（听起来“不是原来的音乐”）。
+     * 下游混音器、ffmpeg mux、ExoPlayer 均从 WAV 头读取采样率，因此无需强制 44.1k。
      */
     suspend fun prepareBacking(song: SongEntity, suppression: Float): BackingTrack =
         withContext(Dispatchers.IO) {
             val cacheFile = repository.backingFile(song.id, suppression)
-            val targetRate = 44100
             if (!cacheFile.exists() || cacheFile.length() < 128L) {
                 val tmpFile = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
                 if (tmpFile.exists()) tmpFile.delete()
                 var writer: StreamingWavWriter? = null
-                var sourceRate = 0
                 var processor: VocalProcessor.VocalSuppressionStream? = null
                 try {
                     AudioDecoder.decodeStream(
                         context, Uri.parse(song.uri),
                         onFormat = { fmt ->
-                            sourceRate = fmt.sampleRate
-                            currentChannels = fmt.channels
+                            // 用解码器实际输出采样率；异常值回退 44.1k
+                            val rate = if (fmt.sampleRate in 8000..192000) fmt.sampleRate else 44100
                             processor = VocalProcessor.VocalSuppressionStream(fmt.channels, suppression)
-                            writer = StreamingWavWriter(tmpFile, targetRate, 2)
+                            writer = StreamingWavWriter(tmpFile, rate, 2)
                         },
                         onChunk = { chunk ->
                             val w = writer ?: return@decodeStream
                             val p = processor ?: return@decodeStream
-                            // 先把任意声道归一化成立体声并做中置抵消，再重采样到 44.1k
+                            // 归一化成立体声并做中置抵消，直接写入，采样率保持不变
                             val stereo = p.process(chunk)
-                            val resampled = resampleBlock(stereo, sourceRate, targetRate)
-                            w.write(resampled, 0, resampled.size)
+                            w.write(stereo, 0, stereo.size)
                         }
                     )
                     writer?.close()
@@ -142,29 +142,6 @@ class KaraokeAudioEngine(
             runCatching { extractor.release() }
         }
         return false
-    }
-
-    // decodeStream 的 onFormat 回调里同步写入，供 onChunk 读取源文件声道数
-    private var currentChannels: Int = 1
-
-    /** 流式重采样一个立体声块到目标采样率（线性插值）。 */
-    private fun resampleBlock(block: ByteArray, sourceRate: Int, targetRate: Int): ByteArray {
-        if (sourceRate <= 0 || sourceRate == targetRate || block.size < 4) return block
-        val frames = block.size / 4
-        val outFrames = (frames.toLong() * targetRate / sourceRate).toInt().coerceAtLeast(1)
-        val out = ByteArray(outFrames * 4)
-        for (i in 0 until outFrames) {
-            val pos = i.toDouble() * sourceRate / targetRate
-            val i0 = pos.toInt().coerceIn(0, frames - 1)
-            val i1 = (i0 + 1).coerceAtMost(frames - 1)
-            val frac = (pos - i0).toFloat()
-            for (c in 0..1) {
-                val a = VocalProcessor.readShort(block, i0 * 4 + c * 2).toFloat()
-                val b = VocalProcessor.readShort(block, i1 * 4 + c * 2).toFloat()
-                VocalProcessor.writeShort(out, i * 4 + c * 2, a + (b - a) * frac)
-            }
-        }
-        return out
     }
 
     suspend fun buildReferenceProfile(song: SongEntity): List<PitchFrame> =

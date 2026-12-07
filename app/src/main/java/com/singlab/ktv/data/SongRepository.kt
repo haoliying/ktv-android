@@ -117,18 +117,21 @@ class SongRepository(private val app: Application) {
         )
     }
 
+    // 算法版本号：抵消算法/采样率策略变更后 +1，使旧缓存文件名失效强制重建
+    private val backingAlgo = "v3"
+
     fun backingFile(songId: String, suppression: Float): File {
         val dir = File(app.filesDir, "backings").apply { mkdirs() }
         val safeId = songId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val level = (suppression * 100).toInt().coerceIn(0, 150)
-        return File(dir, "${safeId}_sup${level}.wav")
+        return File(dir, "${safeId}_${backingAlgo}_sup${level}.wav")
     }
 
     /** 压制后伴奏与原视频合成后的播放文件（MKV 容器兼容任意视频编码）。 */
     fun muxedVideoFile(songId: String): File {
         val dir = File(app.filesDir, "playback").apply { mkdirs() }
         val safeId = songId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return File(dir, "${safeId}_karaoke.mkv")
+        return File(dir, "${safeId}_${backingAlgo}_karaoke.mkv")
     }
 
     fun recordingsDir(): File {

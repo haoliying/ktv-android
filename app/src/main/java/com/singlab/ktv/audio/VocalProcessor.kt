@@ -118,8 +118,13 @@ object VocalProcessor {
         private val channels: Int,
         strength: Float
     ) {
-        // 0f = 原声；1f = 完全中置抵消；>1f = 过抵消（人声残留更少）
-        private val amount = strength.coerceIn(0f, 1.5f)
+        // 滑块 0~1.5 映射为“实际抵消系数”k（0~1）。
+        // 关键：不做 100% 完全中置抵消——鼓、贝斯、主旋律等大量乐器也在中置，
+        // 完全抵消会把音乐主体一起抽空，听感就是“乱、不像原音乐”。
+        // 默认 0.6 → k≈0.42，明显削弱人声但保留音乐主体；拉满 1.5 → k=1 强抵消。
+        private val k = (strength.coerceIn(0f, 1.5f) * 0.7f).coerceIn(0f, 1f)
+        // 仅极轻微的响度补偿，避免旧版 1.35 倍放大导致的削波失真
+        private val makeup = 1f + 0.05f * k
 
         fun process(chunk: ByteArray): ByteArray {
             if (chunk.isEmpty()) return ByteArray(0)
@@ -131,19 +136,17 @@ object VocalProcessor {
                 val l = readShort(chunk, base).toFloat()
                 val r = if (channels >= 2) readShort(chunk, base + 2).toFloat() else l
                 val o = f * 4
-                if (channels >= 2 && amount > 0.001f) {
-                    // 中置抵消：out = 原声道 - amount * 中置。
-                    // amount=1 理论完全消中置，>1 做适度过抵消，让残留人声更弱、变化更明显。
+                if (channels >= 2 && k > 0.001f) {
+                    // 中置抵消：out = 声道 - k * 中置。
+                    // k<1 时保留 (1-k) 的中置成分，人声变弱而音乐主体仍在。
                     val center = (l + r) * 0.5f
-                    val compL = l - amount * center
-                    val compR = r - amount * center
-                    // 抵消后整体补偿音量，避免“只是变小声”的错觉
-                    val makeup = 1f + 0.35f * amount
+                    val compL = l - k * center
+                    val compR = r - k * center
                     writeShort(out, o, compL * makeup)
                     writeShort(out, o + 2, compR * makeup)
                 } else {
-                    val gain = if (amount <= 0.001f) 1f
-                    else (1f - 0.55f * amount).coerceIn(0.05f, 1f)
+                    val gain = if (k <= 0.001f) 1f
+                    else (1f - 0.5f * k).coerceIn(0.05f, 1f)
                     writeShort(out, o, l * gain)
                     writeShort(out, o + 2, r * gain)
                 }

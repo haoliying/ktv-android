@@ -153,7 +153,7 @@ fun SingerScreen(viewModel: MainViewModel, onBack: () -> Unit, onImportSubtitle:
                         onChange = { viewModel.setMicVolume(it) }
                     )
                     Text(
-                        "压制强度调整后会立即重新生成伴奏；音量调整实时生效。",
+                        "压制采用中置声道抵消：数值越高人声越弱，但过高会连带削弱鼓/贝斯等中置乐器。建议 40%~70%。调整后自动重建伴奏；音量实时生效。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

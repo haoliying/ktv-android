@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.map
 private val Context.ktvSettingsDataStore by preferencesDataStore(name = "ktv_settings")
 
 data class KtvSettings(
-    val vocalSuppression: Float = 1f,
+    // 默认温和压制：完全中置抵消会连带削弱大量中置乐器，听感“不像原音乐”。
+    // 0.6 在削弱人声与保留音乐主体之间取平衡，用户可自行调高。
+    val vocalSuppression: Float = 0.6f,
     val originalVolume: Float = 0.9f,
     val micVolume: Float = 1f,
     val lyricLanguage: String = "zh-CN"
@@ -22,7 +24,7 @@ class SettingsRepository(context: Context) {
 
     val settings: Flow<KtvSettings> = dataStore.data.map { prefs ->
         KtvSettings(
-            vocalSuppression = prefs[KEY_SUPPRESSION] ?: 1f,
+            vocalSuppression = prefs[KEY_SUPPRESSION] ?: 0.6f,
             originalVolume = prefs[KEY_ORIGINAL_VOLUME] ?: 0.9f,
             micVolume = prefs[KEY_MIC_VOLUME] ?: 1f,
             lyricLanguage = prefs[KEY_LYRIC_LANGUAGE] ?: "zh-CN"

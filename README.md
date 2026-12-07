@@ -6,8 +6,14 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.6）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.6/ChangXiangKTV-v1.0.6.apk>（文件名：ChangXiangKTV-v1.0.6.apk）
+- 最新版 APK（v1.0.7）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.7/ChangXiangKTV-v1.0.7.apk>（文件名：ChangXiangKTV-v1.0.7.apk）
 
+> **v1.0.7 更新说明**：
+> - 修复「有声音但很杂乱、不像原音乐」：根因是伴奏生成时对每块音频各自独立重采样，块边界不连续且逐块丢帧，叠加后产生周期性杂音与节奏错乱。本版去掉逐块重采样，直接采用解码器实际输出采样率写 WAV。
+> - 修复变调/变速：WAV 头改用解码器实际输出采样率（此前用 extractor 压缩流声明值，HE-AAC 等会翻倍导致音高错误）。
+> - 中置抵消改为温和保真策略：默认压制从 100% 降到 60%，保留鼓/贝斯等中置乐器；去掉过激的响度放大，避免削波失真。
+> - 伴奏缓存加入算法版本，强制旧缓存失效重建。
+>
 > **v1.0.6 更新说明**：
 > - 修复「有画面但完全没声音」：v1.0.5 改用独立音轨输出伴奏，在部分真机被音频焦点/厂商策略压制导致无声。本版改为用 FFmpeg 把压制后伴奏合成回原视频，回到单播放器输出，声音与画面同时保证。
 > - 音量调节继续实时生效，直接作用于播放器；录音时由混音通道耳返，避免双重伴奏。

@@ -66,8 +66,8 @@ object AudioDecoder {
 
         if (isCodecSupported(mime)) {
             try {
-                decodeWithMediaCodec(extractor, trackIndex, format, decodedFormat, onFormat, onChunk)
-                return decodedFormat
+                // 返回解码器实际输出格式（可能与 extractor 声明不同，如 HE-AAC SBR）
+                return decodeWithMediaCodec(extractor, trackIndex, format, decodedFormat, onFormat, onChunk)
             } catch (e: CodecInitException) {
                 // 解码器初始化失败（含 NAME_NOT_FOUND），尚未回调，安全回退 FFmpeg
             }
@@ -98,7 +98,7 @@ object AudioDecoder {
         decodedFormat: DecodedFormat,
         onFormat: (DecodedFormat) -> Unit,
         onChunk: (ByteArray) -> Unit
-    ) {
+    ): DecodedFormat {
         extractor.selectTrack(trackIndex)
         runCatching {
             format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
@@ -121,6 +121,9 @@ object AudioDecoder {
         var outputEos = false
         var encoding = AudioFormat.ENCODING_PCM_16BIT
         var formatSent = false
+        // 关键：解码器实际输出格式可能与 extractor 声明不同（HE-AAC SBR 会翻倍采样率），
+        // 必须以输出格式为准，否则写出的 WAV 采样率错误 → 声音变调、变速、杂乱。
+        var actualFormat = decodedFormat
 
         try {
             while (!outputEos) {
@@ -149,6 +152,14 @@ object AudioDecoder {
                         } else {
                             AudioFormat.ENCODING_PCM_16BIT
                         }
+                        // 用解码器实际输出采样率/声道数覆盖，避免变调
+                        val outRate = if (outFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE))
+                            outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) else actualFormat.sampleRate
+                        val outChannels = if (outFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT))
+                            outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1) else actualFormat.channels
+                        if (outRate > 0 && outChannels > 0) {
+                            actualFormat = DecodedFormat(outRate, outChannels)
+                        }
                     }
 
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
@@ -163,7 +174,7 @@ object AudioDecoder {
                             val pcm16 = toPcm16(chunk, encoding)
                             if (pcm16.isNotEmpty()) {
                                 if (!formatSent) {
-                                    onFormat(decodedFormat)
+                                    onFormat(actualFormat)
                                     formatSent = true
                                 }
                                 onChunk(pcm16)
@@ -182,7 +193,8 @@ object AudioDecoder {
             extractor.release()
         }
 
-        if (!formatSent) onFormat(decodedFormat)
+        if (!formatSent) onFormat(actualFormat)
+        return actualFormat
     }
 
     /**
