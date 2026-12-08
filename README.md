@@ -6,7 +6,13 @@
 
 - GitHub 仓库：<https://github.com/haoliying/ktv-android>
 - Release 页面：<https://github.com/haoliying/ktv-android/releases>
-- 最新版 APK（v1.0.12）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.12/ChangXiangKTV-v1.0.12.apk>（文件名：ChangXiangKTV-v1.0.12.apk）
+- 最新版 APK（v1.0.13）：<https://github.com/haoliying/ktv-android/releases/download/v1.0.13/ChangXiangKTV-v1.0.13.apk>（文件名：ChangXiangKTV-v1.0.13.apk）
+
+> **v1.0.13 更新说明**：
+> - 全新「霓虹舞台」视觉设计：品红+青色渐变主色调、深色沉浸背景、圆角玻璃质感卡片。
+> - 曲库页：渐变 Logo、音符头像、渐变「演唱」按钮、分区标题、空状态插画。
+> - 演唱页：渐变视频舞台卡片、录音状态角标、渐变主操作按钮、歌词高亮、金色评分卡。
+> - 重做应用启动图标（霓虹麦克风+音符）。所有功能保持不变。
 
 > **v1.0.12 更新说明**：
 > - 修复「播放时进入选曲页后回不去播放页」：曲库页在有正在播放的歌曲时，顶栏新增「返回播放」按钮；播放页返回曲库不再清空歌曲或暂停，声音在后台持续播放，可随时返回。

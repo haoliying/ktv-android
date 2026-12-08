@@ -3,10 +3,28 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- 音符（左上） -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M36,30h36c3.3,0 6,2.7 6,6v30c0,3.3 -2.7,6 -6,6H36c-3.3,0 -6,-2.7 -6,-6V36c0,-3.3 2.7,-6 6,-6zM35,42h10v24H35zM51,36h10v36H51zM67,46h8v14h-8z" />
+        android:fillColor="#22D3EE"
+        android:pathData="M40,30v22.5c-1.6,-0.9 -3.4,-1.5 -5.5,-1.5c-6.1,0 -11,4.4 -11,10s4.9,10 11,10s11,-4.4 11,-10V39l16,-4v17.5c-1.6,-0.9 -3.4,-1.5 -5.5,-1.5c-6.1,0 -11,4.4 -11,10s4.9,10 11,10s11,-4.4 11,-10V32z" />
+
+    <!-- 麦克风主体 -->
     <path
-        android:fillColor="#FF00E5FF"
-        android:pathData="M36,72c8,7 28,7 36,0v6c-8,7 -28,7 -36,0z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M70,32c-5,0 -9,4 -9,9v13c0,5 4,9 9,9s9,-4 9,-9V41c0,-5 -4,-9 -9,-9z" />
+    <!-- 麦克风支架 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M79,47h3c0,8 -5,14 -12,14s-12,-6 -12,-14h3c0,6.4 4,10.5 9,10.5s9,-4.1 9,-10.5z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M68.5,61h3v8h-3z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61,69h13v3H61z" />
+    <!-- 声波 -->
+    <path
+        android:fillColor="#FF3D8B"
+        android:pathData="M88,40c2.5,2.5 4,6 4,10s-1.5,7.5 -4,10v-4c1.2,-1.6 2,-3.7 2,-6s-0.8,-4.4 -2,-6z" />
 </vector>

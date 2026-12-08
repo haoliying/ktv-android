@@ -1,5 +1,6 @@
 package com.singlab.ktv.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,10 +16,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -30,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,9 +47,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.singlab.ktv.data.SongEntity
+import com.singlab.ktv.ui.components.BrandGradient
+import com.singlab.ktv.ui.components.GlassButton
+import com.singlab.ktv.ui.components.GradientButton
+import com.singlab.ktv.ui.theme.Accent
+import com.singlab.ktv.ui.theme.Primary
+import com.singlab.ktv.ui.theme.SurfaceElevated
 import com.singlab.ktv.viewmodel.MainViewModel
 import java.util.Locale
 
@@ -64,21 +80,34 @@ fun LibraryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("唱享 KTV") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BrandGradient),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.LibraryMusic, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("唱享 KTV", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            Text("你的专属舞台", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                },
                 actions = {
-                    // 有正在播放/演唱的歌曲时，提供返回播放页的入口（声音在后台持续播放）
                     if (selectedSong != null) {
                         TextButton(onClick = onResumeKaraoke) {
-                            Icon(Icons.Filled.MusicNote, contentDescription = null)
+                            Icon(Icons.Filled.PlayCircle, null, tint = Accent, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("返回播放")
+                            Text("返回播放", color = Accent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     IconButton(onClick = onPickFolder) {
                         Icon(Icons.Filled.CreateNewFolder, contentDescription = "添加曲库文件夹")
-                    }
-                    IconButton(onClick = { viewModel.scanAll() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "重新扫描")
                     }
                 }
             )
@@ -87,8 +116,9 @@ fun LibraryScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
                 .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             OutlinedTextField(
                 value = keyword,
@@ -98,60 +128,82 @@ fun LibraryScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                placeholder = { Text("搜索歌曲、歌手或文件名") }
+                shape = RoundedCornerShape(16.dp),
+                leadingIcon = { Icon(Icons.Filled.Search, null, tint = Accent) },
+                placeholder = { Text("搜索歌曲、歌手或文件名") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Primary,
+                    unfocusedBorderColor = SurfaceElevated,
+                    focusedContainerColor = SurfaceElevated,
+                    unfocusedContainerColor = SurfaceElevated
+                )
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.Button(onClick = onPickFolder) {
-                    Icon(Icons.Filled.FolderOpen, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("添加系统文件夹")
-                }
-                androidx.compose.material3.OutlinedButton(onClick = { viewModel.scanAll() }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("扫描媒体库")
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GradientButton(
+                    "添加系统文件夹",
+                    icon = Icons.Filled.FolderOpen,
+                    onClick = onPickFolder,
+                    modifier = Modifier.weight(1f)
+                )
+                GlassButton(
+                    "扫描媒体库",
+                    icon = Icons.Filled.Refresh,
+                    onClick = { viewModel.scanAll() },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (libraries.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text("已关联文件夹", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(18.dp))
+                SectionTitle("已关联文件夹", libraries.size)
+                Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(libraries, key = { it.uri }) { library ->
                         Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
+                            colors = CardDefaults.cardColors(containerColor = SurfaceElevated),
+                            shape = RoundedCornerShape(14.dp)
                         ) {
-                            Text(
-                                text = library.displayName,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.FolderOpen, null, tint = Accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(library.displayName, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            Text("歌曲（${songs.size}）", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(18.dp))
+            SectionTitle("我的曲库", songs.size)
             Spacer(Modifier.height(8.dp))
 
             if (songs.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        "还没有歌曲。请先添加系统文件夹或扫描媒体库。",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.MusicNote, null, tint = Primary, modifier = Modifier.size(56.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "曲库还是空的",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "添加系统文件夹或扫描媒体库，开始你的演唱",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(songs, key = { it.id }) { song ->
                         SongRow(
                             song = song,
@@ -178,35 +230,57 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun SectionTitle(title: String, count: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(4.dp, 18.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(BrandGradient)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.width(8.dp))
+        Badge { Text(count.toString()) }
+    }
+}
+
+@Composable
 private fun SongRow(song: SongEntity, onPlay: () -> Unit, onDetails: () -> Unit) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onDetails),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = SurfaceElevated)
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Filled.MusicNote,
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(Primary, Accent))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(26.dp))
+            }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clickable(onClick = onDetails)
+            ) {
                 Text(
                     text = displayFileName(song),
-                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = buildList {
                         if (song.artist.isNotBlank()) add(song.artist)
@@ -222,13 +296,18 @@ private fun SongRow(song: SongEntity, onPlay: () -> Unit, onDetails: () -> Unit)
             }
             if (song.hasLyric) {
                 Badge { Text("字幕") }
+                Spacer(Modifier.width(8.dp))
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "演唱",
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(onClick = onPlay)
-            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BrandGradient)
+                    .clickable(onClick = onPlay)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("演唱", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
         }
     }
 }
@@ -241,7 +320,7 @@ private fun SongDetailsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("文件详情") },
+        title = { Text("文件详情", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 InfoRow("文件名", displayFileName(song))
@@ -253,7 +332,7 @@ private fun SongDetailsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onPlay) { Text("演唱") }
+            TextButton(onClick = onPlay) { Text("演唱", color = Primary, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("关闭") }
@@ -264,15 +343,8 @@ private fun SongDetailsDialog(
 @Composable
 private fun InfoRow(label: String, value: String) {
     Column(Modifier.padding(vertical = 4.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Text(text = label, style = MaterialTheme.typography.labelMedium, color = Accent)
+        Text(text = value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
